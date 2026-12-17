@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -33,3 +36,15 @@ jobs:
         with:
           name: IlhaDinamica-apk
           path: IlhaDinamica/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Renomear APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk IlhaDinamica.apk
+
+      - name: Publicar versão com link direto
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: Ilha Dinâmica (build ${{ github.run_number }})
+          body: Toque em IlhaDinamica.apk abaixo para baixar e instalar no Android.
+          files: IlhaDinamica/IlhaDinamica.apk
+          make_latest: true
