@@ -2,7 +2,6 @@ name: Gerar APK
 
 on:
   push:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -20,9 +19,7 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
-
+      # O runner do GitHub já vem com o Android SDK instalado (ANDROID_HOME)
       - name: Gradle
         uses: gradle/actions/setup-gradle@v4
 

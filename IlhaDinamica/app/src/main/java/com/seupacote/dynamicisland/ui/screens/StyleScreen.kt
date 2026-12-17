@@ -290,22 +290,28 @@ private fun CustomCharacterCard(s: IslandSettings) {
 }
 
 /** Copia o arquivo escolhido para a pasta privada do app. Retorna (caminho, tipo). */
-private fun importCharacter(ctx: Context, uri: Uri): Pair<String, CustomCharacterType>? = runCatching {
-    val resolver = ctx.contentResolver
-    val mime = resolver.getType(uri).orEmpty()
-    val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-        if (c.moveToFirst()) c.getString(0) else null
-    }.orEmpty().lowercase()
+private fun importCharacter(ctx: Context, uri: Uri): Pair<String, CustomCharacterType>? {
+    return try {
+        val resolver = ctx.contentResolver
+        val mime = resolver.getType(uri).orEmpty()
+        val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }.orEmpty().lowercase()
 
-    val type = when {
-        mime.startsWith("image/") -> CustomCharacterType.IMAGE
-        mime.contains("json") || displayName.endsWith(".json") -> CustomCharacterType.LOTTIE
-        else -> return null
+        val type = when {
+            mime.startsWith("image/") -> CustomCharacterType.IMAGE
+            mime.contains("json") || displayName.endsWith(".json") -> CustomCharacterType.LOTTIE
+            else -> null
+        } ?: return null
+
+        val dir = File(ctx.filesDir, "characters").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val ext = if (type == CustomCharacterType.LOTTIE) "json" else "img"
+        val out = File(dir, "custom_${System.currentTimeMillis()}.$ext")
+        val input = resolver.openInputStream(uri) ?: return null
+        input.use { inp -> out.outputStream().use { inp.copyTo(it) } }
+        out.absolutePath to type
+    } catch (e: Exception) {
+        null
     }
-    val dir = File(ctx.filesDir, "characters").apply { mkdirs() }
-    dir.listFiles()?.forEach { it.delete() }
-    val ext = if (type == CustomCharacterType.LOTTIE) "json" else "img"
-    val out = File(dir, "custom_${System.currentTimeMillis()}.$ext")
-    resolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return null
-    out.absolutePath to type
-}.getOrNull()
+}
