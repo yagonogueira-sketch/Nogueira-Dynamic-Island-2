@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ilha Dinâmica</string>
+    <string name="accessibility_label">Ilha Dinâmica (tela bloqueada)</string>
+    <string name="accessibility_description">Permite que a Ilha Dinâmica apareça sobre a tela bloqueada quando chega uma notificação. O app não lê o conteúdo das telas nem o que você digita.</string>
+</resources>

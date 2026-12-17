@@ -1,0 +1,136 @@
+package com.seupacote.dynamicisland.service
+
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.PixelFormat
+import android.os.Build
+import android.view.Gravity
+import android.view.WindowManager
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.seupacote.dynamicisland.data.Graph
+import com.seupacote.dynamicisland.data.IslandStateManager
+import com.seupacote.dynamicisland.ui.island.DynamicIslandUI
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/**
+ * Hospeda a ComposeView da ilha numa janela do WindowManager.
+ * É usado tanto pelo serviço de overlay comum quanto pelo serviço de Acessibilidade
+ * (a única diferença é o tipo de janela).
+ */
+class IslandWindowController(
+    private val context: Context,
+    private val windowType: Int,
+) : LifecycleOwner, SavedStateRegistryOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateController = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
+
+    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+    private var view: ComposeView? = null
+
+    private val params = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        windowType,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // Permite desenhar na área do recorte da câmera (notch / furo)
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        title = "DynamicIsland"
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> IslandStateManager.setScreenLocked(true)
+                Intent.ACTION_SCREEN_ON -> IslandStateManager.setScreenLocked(keyguard.isKeyguardLocked)
+                Intent.ACTION_USER_PRESENT -> IslandStateManager.setScreenLocked(false)
+            }
+        }
+    }
+
+    val isAttached: Boolean get() = view != null
+
+    fun attach() {
+        if (view != null || lifecycleRegistry.currentState == Lifecycle.State.DESTROYED) return
+        if (lifecycleRegistry.currentState == Lifecycle.State.INITIALIZED) {
+            savedStateController.performRestore(null)
+        }
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+
+        applyOffsets(Graph.settings.state.value.offsetXDp, Graph.settings.state.value.offsetYDp)
+
+        val composeView = ComposeView(context).apply {
+            setViewTreeLifecycleOwner(this@IslandWindowController)
+            setViewTreeSavedStateRegistryOwner(this@IslandWindowController)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent { DynamicIslandUI() }
+        }
+        windowManager.addView(composeView, params)
+        view = composeView
+
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        IslandStateManager.setScreenLocked(keyguard.isKeyguardLocked)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        ContextCompat.registerReceiver(context, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+
+        // Reposiciona a ilha ao vivo quando o usuário mexe nos ajustes de posição
+        lifecycleScope.launch {
+            Graph.settings.state
+                .map { it.offsetXDp to it.offsetYDp }
+                .distinctUntilChanged()
+                .collect { (x, y) ->
+                    applyOffsets(x, y)
+                    view?.let { v -> runCatching { windowManager.updateViewLayout(v, params) } }
+                }
+        }
+    }
+
+    fun detach() {
+        val v = view ?: return
+        runCatching { context.unregisterReceiver(screenReceiver) }
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        runCatching { windowManager.removeViewImmediate(v) }
+        view = null
+    }
+
+    private fun applyOffsets(xDp: Int, yDp: Int) {
+        val density = context.resources.displayMetrics.density
+        params.x = (xDp * density).roundToInt()
+        params.y = (yDp * density).roundToInt()
+    }
+}
