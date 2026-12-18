@@ -17,7 +17,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 
 > Troque `com.seupacote.dynamicisland` pelo seu pacote antes de publicar.
 
-## O que o app faz (v2.7)
+## O que o app faz (v2.8)
 
 | Recurso | Como funciona |
 |---|---|
@@ -55,6 +55,8 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 | **Mais** | Hora cheia ao lado dos olhos, olhos verdes e fixos na leitura facial, gravatinha no Ano Novo, letras Matrix ao carregar, tamanho de celular ou tablet. |
 | **Óculos (v2.7)** | Escolha a armação (redonda grossa/fina/grande, clássica, quadrada, retangular fina, gatinho, aviador), a lente (transparente, de sol, lilás, rosa, amarelo, azul, espelhada), o tamanho (70–140%) e a cor da armação. Se mexem junto com os olhos. |
 | **Enjoo e vômito de código** | Balançando o celular os olhos enjoam; muito enjoados, vomitam códigos de programação. |
+| **Avisos fluidos (v2.8)** | Mensagem, reunião, bem-estar, pesquisa e download abrem sem trancos (a janela já cresce antes da animação). |
+| **Alerta vermelho** | Celular muito quente, sem memória ou travando: a ilha pulsa em vermelho, olhos vermelhos e o motivo ao lado. |
 | **Desfoque ajustável** | No modo vidro, escolha de 0 a 100% quanto o fundo fica desfocado com o card aberto. |
 
 ### Gestos
