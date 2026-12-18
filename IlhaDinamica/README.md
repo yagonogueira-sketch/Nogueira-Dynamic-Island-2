@@ -17,7 +17,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 
 > Troque `com.seupacote.dynamicisland` pelo seu pacote antes de publicar.
 
-## O que o app faz (v2.6)
+## O que o app faz (v2.7)
 
 | Recurso | Como funciona |
 |---|---|
@@ -53,7 +53,8 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 | **GPS** | Waze / Google Maps em rota: seta, distância e instrução na ilha; toque para abrir o mini mapa (OpenStreetMap). |
 | **Sono** | À noite ou com bateria fraca cochila de vez em quando e sonha: balão com letras caindo estilo Matrix. |
 | **Mais** | Hora cheia ao lado dos olhos, olhos verdes e fixos na leitura facial, gravatinha no Ano Novo, letras Matrix ao carregar, tamanho de celular ou tablet. |
-| **Óculos (v2.6)** | Leitura transparente, redondo lente azul, clássico lente lilás, redondo de sol, redondo espelhado, retangular fino de sol e aviador. Se mexem junto com os olhos. |
+| **Óculos (v2.7)** | Escolha a armação (redonda grossa/fina/grande, clássica, quadrada, retangular fina, gatinho, aviador), a lente (transparente, de sol, lilás, rosa, amarelo, azul, espelhada), o tamanho (70–140%) e a cor da armação. Se mexem junto com os olhos. |
+| **Enjoo e vômito de código** | Balançando o celular os olhos enjoam; muito enjoados, vomitam códigos de programação. |
 | **Desfoque ajustável** | No modo vidro, escolha de 0 a 100% quanto o fundo fica desfocado com o card aberto. |
 
 ### Gestos
