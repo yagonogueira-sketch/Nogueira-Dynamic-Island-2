@@ -202,10 +202,20 @@ class IslandWindowController(
             savedFitInsets = params.fitInsetsTypes
             params.fitInsetsTypes = 0
         }
-        // Vidro: com o card aberto, o fundo do celular fica desfocado (Android 12+, se o aparelho permitir)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && st.islandBackground != IslandBackground.SOLID) {
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            params.blurBehindRadius = 36
+        // Vidro: com o card aberto, o fundo do celular fica desfocado na porcentagem escolhida.
+        // Android 12+ com desfoque ativo no aparelho: desfoque de verdade; senão, escurece o fundo.
+        val pct = st.glassBlurPercent.coerceIn(0, 100)
+        if (st.islandBackground != IslandBackground.SOLID && pct > 0) {
+            val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+            if (canBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND or WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                params.blurBehindRadius = (pct * 1.5f * context.resources.displayMetrics.density / 2.6f).toInt().coerceAtLeast(1)
+                params.dimAmount = 0.12f * pct / 100f
+            } else {
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
+                params.dimAmount = 0.6f * pct / 100f
+            }
         }
         runCatching { windowManager.updateViewLayout(v, params) }
     }
@@ -218,6 +228,8 @@ class IslandWindowController(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && savedFitInsets != null) {
             params.fitInsetsTypes = savedFitInsets!!
         }
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+        params.dimAmount = 0f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
             params.blurBehindRadius = 0

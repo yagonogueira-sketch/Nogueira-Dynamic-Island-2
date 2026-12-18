@@ -394,8 +394,13 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
                     )
                 }
             }
+            if (s.islandBackground != IslandBackground.SOLID) {
+                SettingSlider("Desfoque do fundo", s.glassBlurPercent, 0..100, "%") { v ->
+                    Graph.settings.update { it.copy(glassBlurPercent = v) }
+                }
+            }
             Text(
-                "Vidro: fundo transparente e fosco, só os olhos ficam com cor. Com o card aberto, o fundo do celular fica desfocado (Android 12+, se o aparelho permitir).",
+                "Vidro: fundo transparente e fosco, só os olhos ficam com cor. Com o card aberto, o fundo do celular fica desfocado na porcentagem escolhida (Android 12+ com o desfoque ativo no aparelho; nos outros, o fundo escurece).",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

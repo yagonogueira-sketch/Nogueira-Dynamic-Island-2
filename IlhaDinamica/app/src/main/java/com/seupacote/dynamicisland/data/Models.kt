@@ -249,6 +249,8 @@ data class IslandSettings(
     val assistantName: String = "Ilha",
     // Fundo da ilha
     val islandBackground: IslandBackground = IslandBackground.SOLID,
+    /** Vidro: quanto o fundo fica desfocado com o card aberto (0–100%). */
+    val glassBlurPercent: Int = 60,
     /** Borda do card aberto. */
     val cardBorder: Boolean = true,
     val cardBorderColor: Long = 0xFF4CF0B0,

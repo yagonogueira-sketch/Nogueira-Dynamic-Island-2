@@ -441,19 +441,29 @@ fun IslandRoot() {
     }
 }
 
-/** Fundo da ilha: cor sólida ou vidro (transparente e fosco, só os olhos ficam coloridos). */
-private fun Modifier.islandSurface(bg: IslandBackground, solid: Color): Modifier = when (bg) {
-    IslandBackground.SOLID -> background(solid)
-    IslandBackground.GLASS -> background(
-        Brush.verticalGradient(listOf(Color(0x7A2A2E38), Color(0x8C0E1016)))
-    ).background(
-        Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.Transparent)
-    )
-    IslandBackground.GLASS_LIGHT -> background(
-        Brush.verticalGradient(listOf(Color(0x99FFFFFF), Color(0x73E8ECF2)))
-    ).background(
-        Brush.verticalGradient(0f to Color.White.copy(alpha = 0.35f), 0.5f to Color.Transparent)
-    )
+/**
+ * Fundo da ilha: cor sólida ou vidro (transparente e fosco, só os olhos ficam coloridos).
+ * [frost] (0..1) deixa o vidro mais fosco, junto com a porcentagem de desfoque escolhida.
+ */
+private fun Modifier.islandSurface(bg: IslandBackground, solid: Color, frost: Float = 0.6f): Modifier {
+    val f = frost.coerceIn(0f, 1f)
+    return when (bg) {
+        IslandBackground.SOLID -> background(solid)
+        IslandBackground.GLASS -> background(
+            Brush.verticalGradient(
+                listOf(Color(0xFF2A2E38).copy(alpha = 0.3f + 0.35f * f), Color(0xFF0E1016).copy(alpha = 0.38f + 0.4f * f))
+            )
+        ).background(
+            Brush.verticalGradient(0f to Color.White.copy(alpha = 0.1f + 0.1f * f), 0.45f to Color.Transparent)
+        )
+        IslandBackground.GLASS_LIGHT -> background(
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.4f + 0.35f * f), Color(0xFFE8ECF2).copy(alpha = 0.3f + 0.35f * f))
+            )
+        ).background(
+            Brush.verticalGradient(0f to Color.White.copy(alpha = 0.25f + 0.15f * f), 0.5f to Color.Transparent)
+        )
+    }
 }
 
 /** Tamanho e posição dos olhos em cada modo (eles "viajam" suavemente entre os modos). */
@@ -705,7 +715,7 @@ private fun IslandSurface(
                 .border(borderWidth, borderColor, shape)
                 .onSizeChanged { islandWidthPx = it.width }
                 .clip(shape)
-                .islandSurface(settings.islandBackground, Color(settings.islandColor)),
+                .islandSurface(settings.islandBackground, Color(settings.islandColor), settings.glassBlurPercent / 100f),
             contentAlignment = Alignment.Center
         ) {
             // Fundos: imagem escolhida e efeitos animados
