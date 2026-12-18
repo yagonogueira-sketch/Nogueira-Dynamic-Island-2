@@ -17,26 +17,22 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 
 > Troque `com.seupacote.dynamicisland` pelo seu pacote antes de publicar.
 
-## O que o app faz
+## O que o app faz (v2.0)
 
 | Recurso | Como funciona |
 |---|---|
-| **Bolinha redonda** | Minimizada, mostra o personagem respirando e piscando. Ponto colorido = notificações não lidas. |
-| **Abre ao tocar ou ao chegar notificação** | Animação de mola: bolinha → pílula → card. O personagem faz a sua reação (pulinho, giro, cambalhota…). |
-| **Privacidade** | A pílula mostra só o nome do contato e o ícone do app (o texto é opcional). |
-| **Notificações de qualquer app** | `NotificationListenerService` captura tudo, com suporte a apps de chat (MessagingStyle). |
-| **Editar o que aparece** | Aba **Alertas**: liga/desliga por app, ignora persistentes/silenciosas, histórico. |
-| **Responder direto da ilha** | Botão **Responder** (WhatsApp, Telegram, SMS…) com **Sugerir com IA**. |
-| **Tela bloqueada** | A ilha some ao bloquear e só aparece quando chega notificação (com opção de ocultar o conteúdo). |
-| **Personagens** | 10 mascotes fofos (dragão, raposa, fênix, águia e tubarão, em duas cores cada), com animação própria quando chega mensagem: o dragão sopra fogo e a notificação aparece nas chamas, a raposa dá um bote e senta no ícone, a fênix voa em volta deixando rastro de fogo, a águia mergulha e pega o ícone com as garras, o tubarão nada com a barbatana e salta embaixo do ícone. Grupos do WhatsApp = clones. Às vezes ficam **surpresos** ou **bravos** com o que você faz. Também dá para importar imagem ou **Lottie (.json)**. |
-| **IA** | Chat com Gemini ou Claude falando *como o personagem*. Atalhos: resumir notificações, organizar tarefas. |
-| **Tarefas** | Criar, editar, prioridade, concluir. As 3 próximas aparecem na ilha expandida. |
-| **Tudo personalizável** | Cores, tamanho da bolinha/pílula/card, posição (ajuste fino em volta da câmera), tempos, vibração, borda brilhante. |
+| **IA interativa** | Toque longo na ilha (ou "Falar") abre a conversa por voz. A IA (Gemini ou Claude) responde em voz e **executa ações**: cria tarefas e lembretes, inicia o foco, prepara eventos na agenda e controla a música. |
+| **Olhos** | A ilha tem só dois olhos (estilo robô, verde-menta brilhante por padrão), que piscam, seguem a inclinação do celular e reagem: mensagem, reunião, feliz, bravo, sono, tonto. Estilos giratórios (Espiral, Pétalas, Galáxia, Cristal ou sua imagem) giram devagar e aceleram quando chega mensagem. Cor, formato, brilho e velocidade personalizáveis. |
+| **Google Agenda** | Lê a agenda do celular (a conta Google sincronizada) e avisa **10 min antes** de cada evento (5/10/15/30 configurável), com botão **Entrar** em links do Meet/Zoom/Teams. Resumo do dia no primeiro desbloqueio da manhã. |
+| **Tarefas diárias** | Tarefas com horário e opção "todo dia" — a ilha avisa na hora. |
+| **WhatsApp** | Mostra só o nome do contato e o ícone (o texto é opcional). Por padrão só o WhatsApp aparece; escolha outros apps em Notificações. |
+| **Foco e bem-estar** | Cronômetro de foco com pausa automática e cronômetro livre (aparecem na pílula). Se o celular fica parado 40 min, a ilha lembra de andar e beber água (com horário de silêncio). |
+| **Música** | Spotify, YouTube e YouTube Music: capa, música, artista e controles na ilha; os olhos balançam no ritmo. |
+| **Tela bloqueada** | Só os olhos, olhando para frente, sem notificações. Senha certa → olhos sorrindo; senha errada → bravos; ao desbloquear → piscadinha do olho direito. |
 
 ### Gestos
-- **Toque**: abre/fecha
-- **Deslizar para baixo**: expande · **para cima**: recolhe
-- **Toque longo**: abre as configurações de Estilo
+- **Toque**: abre/fecha · **Deslizar para baixo**: expande · **para cima**: recolhe
+- **Toque longo**: falar com a IA
 
 ## Estrutura
 
