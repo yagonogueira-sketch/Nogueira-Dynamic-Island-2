@@ -133,6 +133,7 @@ private data class EyeFrame(
     val bounce: Float = 0f,     // deslocamento vertical (fração do raio)
     val sick: Float = 0f,       // enjoado: cor esverdeada
     val lid: Float = 0f,        // pálpebra de cima descendo (estilo Expressivo)
+    val scan: Float = 0f,       // verde da leitura facial
     val brow: Float = 0f,       // sobrancelha: -1 preocupada .. +1 brava
     val browUp: Float = 0f,     // sobrancelha levantada
 )
@@ -145,9 +146,20 @@ data class EyeMood(
     val sick: Float = 0f,       // celular se mexendo demais
     val vibing: Boolean = false, // curtindo a música
     val closed: Boolean = false, // fecha os olhos (ex.: fantasma passando no Halloween)
+    val scared: Float = 0f,      // assustado (ligação tocando, alarme)
+    val fury: Float = 0f,        // bravo (ligação tocando há muito tempo)
+    val vibrate: Boolean = false, // tremendo junto com o celular
+    val scanning: Boolean = false, // leitura facial: olhando fixo para frente, verdes
 )
 
 private val SickGreen = Color(0xFF9CCC65)
+private val ScanGreen = Color(0xFF00E676)
+
+/**
+ * Ciclo do cochilo (12 s, pelo relógio do sistema para ficar igual ao balão de sonho):
+ *  0–2 s  vai fechando os olhos · 2–9 s dormindo e sonhando · 9 s acorda num susto · 9–12 s sonolento
+ */
+fun napPhase(): Float = (android.os.SystemClock.uptimeMillis() % 12_000L) / 1000f
 
 // ------------------------------------------------------------------
 // Relógio leve: só roda quando precisa, no máximo 30 quadros por segundo,
@@ -211,7 +223,7 @@ fun EyesView(
 
     // Um único relógio para giro, música, enjoo, sono e expressões.
     // Parado quando nada precisa se mexer (economiza bateria).
-    val needClock = eyes.style.rotates || expressive || mood.sleepy > 0.3f ||
+    val needClock = eyes.style.rotates || expressive || mood.sleepy > 0.3f || mood.vibrate || mood.scanning ||
         (!locked && (vibing || mood.sick > 0.01f || mood.stress > 0.05f))
     var time by remember { mutableFloatStateOf(0f) }
     var angle by remember { mutableFloatStateOf(0f) }
@@ -234,8 +246,8 @@ fun EyesView(
     // Com sono pisca bem mais vezes, devagar e pesado.
     val blink = remember { Animatable(1f) }
     val sleepLevel = if (locked) 0 else (mood.sleepy * 10f).toInt().coerceIn(0, 10)
-    LaunchedEffect(eyes.blink, sleepLevel) {
-        if (!eyes.blink) { blink.snapTo(1f); return@LaunchedEffect }
+    LaunchedEffect(eyes.blink, sleepLevel, mood.scanning) {
+        if (!eyes.blink || mood.scanning) { blink.snapTo(1f); return@LaunchedEffect }
         val s = sleepLevel / 10f
         while (true) {
             val wait = if (s > 0.05f) Random.nextLong(900L, 2_200L) else Random.nextLong(2_800L, 5_600L)
@@ -278,25 +290,47 @@ fun EyesView(
         val r = min(size.height * 0.42f, size.width * 0.2f)
         drawEye(Offset(size.width * 0.28f, size.height / 2f), r, eyes, angle, left, isRight = false, customBitmap)
         drawEye(Offset(size.width * 0.72f, size.height / 2f), r, eyes, angle, right, isRight = true, customBitmap)
-        // "Zzz" subindo enquanto cochila
-        val sl = if (locked) mood.sleepy else mood.sleepy * (1f - mood.stress)
-        if (sl > 0.3f && !vibing) drawSleepZ(t, sl, lerp(Color(eyes.irisColor), Color.White, 0.5f))
+        // Leitura facial: uma linha de "scanner" passando pelos olhos
+        if (mood.scanning) {
+            val y = size.height * (0.15f + 0.7f * ((sin(t * 4f) + 1f) / 2f))
+            drawLine(ScanGreen, Offset(size.width * 0.06f, y), Offset(size.width * 0.94f, y), strokeWidth = size.height * 0.05f, alpha = 0.75f, cap = StrokeCap.Round)
+        }
     }
 }
 
 /** Aplica o humor (sono, estresse, enjoo, música) à expressão de base. */
 private fun applyMood(b: EyeFrame, m: EyeMood, t: Float, locked: Boolean, expressive: Boolean): EyeFrame {
     var f = b
+    // Leitura facial: fixos para frente, bem abertos e verdes
+    if (m.scanning) return EyeFrame(open = 1f, scan = 1f)
     if (m.closed) return f.copy(open = 0f)
+
+    // Assustado (ligação/alarme) e bravo quando demora para atender; tremendo junto com o celular
+    if (m.scared > 0.01f || m.fury > 0.01f || m.vibrate) {
+        val shake = if (m.vibrate) sin(t * 75f) * 0.1f else 0f
+        f = f.copy(
+            scale = f.scale * (1f + 0.2f * m.scared),
+            pupil = f.pupil * (1f - 0.45f * m.scared),
+            open = 1f,
+            lid = 0f,
+            browUp = f.browUp + m.scared,
+            angry = max(f.angry, m.fury),
+            brow = max(f.brow, m.fury),
+            look = Offset(shake, f.look.y * 0.3f),
+            bounce = f.bounce + (if (m.vibrate) cos(t * 90f) * 0.05f else 0f),
+        )
+        return f
+    }
 
     // Sono: pálpebras pesadas e cara de cochilo — os olhos vão fechando devagar,
     // a "cabeça" cai, e de repente acorda assustado
     val calm = 1f - m.stress
     val sl = m.sleepy * calm
     if (sl > 0.01f) {
-        val nap = napAmount(t, sl)
+        val ph = napPhase()
+        val nap = napAmount(ph, sl)
         val drop = 0.5f * sl
-        val wake = startle(t, sl)
+        val wake = startle(ph, sl)
         f = if (expressive) {
             f.copy(
                 lid = max(f.lid, (0.6f * sl + nap).coerceAtMost(0.95f)),
@@ -352,23 +386,21 @@ private fun applyMood(b: EyeFrame, m: EyeMood, t: Float, locked: Boolean, expres
     return f
 }
 
-/** Cochilo: a cada 6 s os olhos fecham devagar e ficam fechados um pouco (0..1). */
-private fun napAmount(t: Float, sleepy: Float): Float {
+/** Cochilo: fecha devagar (0–2 s), dorme sonhando (2–9 s) e acorda (9 s). 0..1 */
+private fun napAmount(ph: Float, sleepy: Float): Float {
     if (sleepy < 0.3f) return 0f
-    val p = (t % 6f) / 6f
-    return window(p, 0.35f, 0.6f, 0.86f, 0.88f) * (0.35f + 0.65f * sleepy)
+    return window(ph / 12f, 0.02f, 0.17f, 0.74f, 0.755f)
 }
 
 /** Logo depois do cochilo, acorda num susto (olhos arregalados por um instante). */
-private fun startle(t: Float, sleepy: Float): Float {
+private fun startle(ph: Float, sleepy: Float): Float {
     if (sleepy < 0.3f) return 0f
-    val p = (t % 6f) / 6f
-    return window(p, 0.88f, 0.9f, 0.93f, 0.99f)
+    return window(ph / 12f, 0.75f, 0.76f, 0.79f, 0.83f)
 }
 
 /** Estilo Expressivo: troca de expressão sozinho a cada poucos segundos. */
 private fun idle(b: EyeFrame, t: Float, expressive: Boolean, isRight: Boolean): EyeFrame {
-    if (!expressive) return b
+    if (!expressive || b.scan > 0f) return b
     val slot = (t / 6f).toInt()
     val p = (t % 6f) / 6f
     val w = window(p, 0.1f, 0.2f, 0.8f, 0.92f)
@@ -470,7 +502,7 @@ private fun DrawScope.drawEye(
     val half = eyeSize(s.shape, r * f.scale)
     val c = Offset(c0.x, c0.y + f.bounce * r)
     val irisBase = Color(s.irisColor)
-    val iris = lerp(lerp(irisBase, SickGreen, 0.7f * f.sick), Color(0xFFFF1744), 0.6f * f.angry)
+    val iris = lerp(lerp(lerp(irisBase, SickGreen, 0.7f * f.sick), Color(0xFFFF1744), 0.6f * f.angry), ScanGreen, f.scan)
     val accent = Color(s.accentColor)
     val sclera = if (s.darkSclera) Color(0xFF0C0F16) else Color.White
     val strokeW = r * 0.2f
@@ -706,8 +738,8 @@ private fun DrawScope.drawIris(
 // ------------------------------------------------------------------
 
 private fun DrawScope.drawRobotEye(c0: Offset, r: Float, s: EyeSettings, f: EyeFrame, isRight: Boolean) {
-    val glowColor = lerp(lerp(Color(s.irisColor), SickGreen, 0.75f * f.sick), Color(0xFFFF1744), 0.7f * f.angry)
-    val core = lerp(lerp(Color(s.accentColor), Color(0xFFE6EE9C), 0.6f * f.sick), Color(0xFFFFCDD2), 0.6f * f.angry)
+    val glowColor = lerp(lerp(lerp(Color(s.irisColor), SickGreen, 0.75f * f.sick), Color(0xFFFF1744), 0.7f * f.angry), ScanGreen, f.scan)
+    val core = lerp(lerp(lerp(Color(s.accentColor), Color(0xFFE6EE9C), 0.6f * f.sick), Color(0xFFFFCDD2), 0.6f * f.angry), Color(0xFFB9F6CA), f.scan)
     val w = r * 1.0f * f.scale
     val h = r * 1.75f * f.scale
     // O olho inteiro anda para onde olha
@@ -790,7 +822,7 @@ private fun DrawScope.drawRobotEye(c0: Offset, r: Float, s: EyeSettings, f: EyeF
 // ------------------------------------------------------------------
 
 private fun DrawScope.drawExpressiveEye(c0: Offset, r: Float, s: EyeSettings, f: EyeFrame, isRight: Boolean) {
-    val iris = lerp(lerp(Color(s.irisColor), SickGreen, 0.7f * f.sick), Color(0xFFFF1744), 0.5f * f.angry)
+    val iris = lerp(lerp(lerp(Color(s.irisColor), SickGreen, 0.7f * f.sick), Color(0xFFFF1744), 0.5f * f.angry), ScanGreen, f.scan)
     val ink = lerp(iris, Color.White, 0.55f)
     val sclera = if (s.darkSclera) Color(0xFF14161E) else Color(0xFFF7F7F2)
     val hw = r * 1.05f * f.scale
@@ -873,18 +905,3 @@ private fun DrawScope.drawExpressiveEye(c0: Offset, r: Float, s: EyeSettings, f:
     }
 }
 
-/** Letrinhas "z" subindo ao lado do olho direito (cara de cochilo). */
-private fun DrawScope.drawSleepZ(t: Float, sleepy: Float, color: Color) {
-    val h = size.height
-    for (i in 0 until 3) {
-        val p = ((t / 2.4f) + i / 3f) % 1f
-        val s = h * (0.12f + 0.08f * i / 2f + 0.1f * p)
-        val x = size.width * (0.86f + 0.1f * p) + sin((t + i) * 2f) * h * 0.03f
-        val y = h * (0.25f - 0.55f * p)
-        val alpha = (sleepy * sin(p * PI_F)).coerceIn(0f, 1f)
-        val stroke = s * 0.22f
-        drawLine(color, Offset(x, y), Offset(x + s, y), strokeWidth = stroke, cap = StrokeCap.Round, alpha = alpha)
-        drawLine(color, Offset(x + s, y), Offset(x, y + s), strokeWidth = stroke, cap = StrokeCap.Round, alpha = alpha)
-        drawLine(color, Offset(x, y + s), Offset(x + s, y + s), strokeWidth = stroke, cap = StrokeCap.Round, alpha = alpha)
-    }
-}

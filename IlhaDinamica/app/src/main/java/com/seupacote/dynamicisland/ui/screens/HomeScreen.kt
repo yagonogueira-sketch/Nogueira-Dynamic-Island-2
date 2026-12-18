@@ -76,6 +76,8 @@ private data class Perms(
     val accessibility: Boolean,
     val admin: Boolean,
     val battery: Boolean,
+    val location: Boolean,
+    val phone: Boolean,
 )
 
 private fun granted(ctx: Context, perm: String) =
@@ -92,6 +94,8 @@ private fun readPerms(ctx: Context): Perms {
         accessibility = IslandAccessibilityService.isEnabled(ctx),
         admin = IslandAdminReceiver.isActive(ctx),
         battery = pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true,
+        location = granted(ctx, Manifest.permission.ACCESS_COARSE_LOCATION),
+        phone = granted(ctx, Manifest.permission.READ_PHONE_STATE),
     )
 }
 
@@ -131,6 +135,7 @@ fun HomeScreen(onOpenNotifications: () -> Unit) {
     val kinds = AnimKind.entries
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    val multiLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh++ }
 
     fun play(k: AnimKind) {
         previewKind = k.ordinal
@@ -229,6 +234,12 @@ fun HomeScreen(onOpenNotifications: () -> Unit) {
                 "Ativa o administrador do app só para sorrir quando acerta e ficar bravo quando erra a senha.",
                 perms.admin
             ) { ctx.startActivity(IslandAdminReceiver.activationIntent(ctx)) }
+            PermissionRow("Localização", "Clima da sua cidade e mini mapa durante a navegação.", perms.location) {
+                multiLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+            }
+            PermissionRow("Ligações", "Saber quando o telefone está tocando (olhos assustados).", perms.phone) {
+                permLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+            }
             PermissionRow("Sem restrição de bateria", "Evita que o sistema feche a ilha em segundo plano.", perms.battery) {
                 ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }

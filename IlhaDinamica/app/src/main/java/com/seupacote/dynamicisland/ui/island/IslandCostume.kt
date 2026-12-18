@@ -22,7 +22,7 @@ import com.seupacote.dynamicisland.data.Costume
 /** Chapéu / orelhas / barba sobre os olhos. O tamanho do modificador é o mesmo da caixa dos olhos. */
 @Composable
 fun CostumeOverlay(costume: Costume, modifier: Modifier = Modifier) {
-    if (!costume.hat) return
+    if (!costume.wear) return
     Canvas(modifier) {
         when (costume) {
             Costume.PAJAMA -> drawNightcap()
@@ -30,6 +30,7 @@ fun CostumeOverlay(costume: Costume, modifier: Modifier = Modifier) {
             Costume.SAO_JOAO -> drawStrawHat()
             Costume.SANTA -> drawSantaHat(red = Color(0xFFD32F2F), tipRight = true)
             Costume.GREEN_HAT -> drawSantaHat(red = Color(0xFF2E7D32), tipRight = false)
+            Costume.NEW_YEAR -> drawBowTie()
             else -> Unit
         }
     }
@@ -85,6 +86,45 @@ private fun DrawScope.drawSantaHat(red: Color, tipRight: Boolean) {
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.09f)
     )
     fluff(h * 0.08f, w * 0.12f, w * 0.88f, h * 0.06f, Color.White)
+}
+
+/** Gravatinha borboleta branca (Ano Novo), embaixo dos olhos. */
+private fun DrawScope.drawBowTie() {
+    val w = size.width
+    val h = size.height
+    val c = Offset(w * 0.5f, h * 0.98f)
+    val bw = w * 0.17f
+    val bh = h * 0.2f
+    val white = Color(0xFFFAFAFA)
+    val shade = Color(0xFFCFD8DC)
+    val left = Path().apply {
+        moveTo(c.x, c.y)
+        lineTo(c.x - bw, c.y - bh)
+        quadraticTo(c.x - bw * 1.15f, c.y, c.x - bw, c.y + bh)
+        close()
+    }
+    val right = Path().apply {
+        moveTo(c.x, c.y)
+        lineTo(c.x + bw, c.y - bh)
+        quadraticTo(c.x + bw * 1.15f, c.y, c.x + bw, c.y + bh)
+        close()
+    }
+    drawPath(left, white)
+    drawPath(right, white)
+    drawPath(left, shade, style = Stroke(width = h * 0.025f))
+    drawPath(right, shade, style = Stroke(width = h * 0.025f))
+    // dobrinhas
+    drawLine(shade, Offset(c.x - bw * 0.55f, c.y - bh * 0.25f), Offset(c.x - bw * 0.2f, c.y), strokeWidth = h * 0.02f)
+    drawLine(shade, Offset(c.x + bw * 0.55f, c.y - bh * 0.25f), Offset(c.x + bw * 0.2f, c.y), strokeWidth = h * 0.02f)
+    // nó
+    drawRoundRect(
+        white, topLeft = Offset(c.x - bw * 0.22f, c.y - bh * 0.45f), size = Size(bw * 0.44f, bh * 0.9f),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(bh * 0.25f)
+    )
+    drawRoundRect(
+        shade, topLeft = Offset(c.x - bw * 0.22f, c.y - bh * 0.45f), size = Size(bw * 0.44f, bh * 0.9f),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(bh * 0.25f), style = Stroke(width = h * 0.02f)
+    )
 }
 
 /** Gorro de pijama listrado com a ponta caída e pompom. */

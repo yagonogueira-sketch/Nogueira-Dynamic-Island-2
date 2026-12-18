@@ -44,6 +44,13 @@ object Persona {
                 append("${m.title}${if (m.artist.isNotBlank()) " — " + m.artist else ""} (${m.appName})\n")
             }
             com.seupacote.dynamicisland.data.ClockState.nextAlarm.value?.let { append("PRÓXIMO ALARME DO CELULAR: ${fmt.format(Date(it))}\n") }
+            com.seupacote.dynamicisland.data.WeatherState.info.value?.let { w ->
+                append("CLIMA AGORA: ${w.temp}°C, ${w.description}${if (w.place.isNotBlank()) " em " + w.place else ""}; ")
+                append("próximos dias: ${w.daily.take(3).joinToString { "${it.min}°–${it.max}° (chuva ${it.rainProb}%)" }}\n")
+            }
+            com.seupacote.dynamicisland.data.NavState.info.value?.let { n ->
+                append("NAVEGANDO (${n.appName}): ${n.distance} ${n.instruction} ${n.eta}\n")
+            }
             val f = FocusTimer.state.value
             if (f.running) append("MODO FOCO: ativo, ${f.label()} ${if (f.mode == com.seupacote.dynamicisland.data.FocusMode.STOPWATCH) "decorridos" else "restantes"}\n")
             append("TAREFAS:\n")

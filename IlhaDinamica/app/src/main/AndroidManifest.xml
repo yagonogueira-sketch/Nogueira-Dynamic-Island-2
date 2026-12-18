@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- Clima e mini mapa (opcional) -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Ligação tocando: olhos assustados (opcional) -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
     <!-- Necessário no Android 11+ para ler nome/ícone dos apps que enviam notificações -->
     <queries>

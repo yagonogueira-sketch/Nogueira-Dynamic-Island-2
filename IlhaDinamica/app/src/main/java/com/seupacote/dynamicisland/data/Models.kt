@@ -86,25 +86,30 @@ enum class IslandBackground(val label: String) {
     SOLID("Cor sólida"), GLASS("Vidro escuro"), GLASS_LIGHT("Vidro claro"),
 }
 
-/** Fantasia/chapéu da ilha. */
+/** Fantasia/chapéu da ilha. hat = chapéu (à noite vira gorro de pijama), corner = enfeite de canto, wear = desenhado nos olhos. */
 @Serializable
-enum class Costume(val label: String, val hat: Boolean, val corner: Boolean) {
-    NONE("Nenhuma", false, false),
-    PAJAMA("Gorro de pijama", true, false),
-    EASTER("Orelhas de coelho (Páscoa)", true, false),
-    CARNIVAL("Máscara de Carnaval", false, true),
-    SAO_JOAO("Chapéu de palha (São João)", true, false),
-    HALLOWEEN("Abóbora e fantasmas (Halloween)", false, true),
-    SANTA("Gorro de Natal vermelho", true, false),
-    GREEN_HAT("Gorro verde (Natal)", true, false),
+enum class Costume(val label: String, val hat: Boolean, val corner: Boolean, val wear: Boolean) {
+    NONE("Nenhuma", false, false, false),
+    PAJAMA("Gorro de pijama", true, false, true),
+    EASTER("Orelhas de coelho (Páscoa)", true, false, true),
+    CARNIVAL("Máscara de Carnaval", false, true, false),
+    SAO_JOAO("Chapéu de palha (São João)", true, false, true),
+    HALLOWEEN("Abóbora e fantasmas (Halloween)", false, true, false),
+    SANTA("Gorro de Natal vermelho", true, false, true),
+    GREEN_HAT("Gorro verde (Natal)", true, false, true),
+    NEW_YEAR("Gravatinha borboleta (Ano Novo)", false, false, true),
 }
 
 /** Como escolher a fantasia: pela data (feriados) ou fixa. */
 @Serializable
 enum class CostumePick(val label: String) {
     AUTO("Pela data"), OFF("Nenhuma"), EASTER("Páscoa"), CARNIVAL("Carnaval"),
-    SAO_JOAO("São João"), HALLOWEEN("Halloween"), CHRISTMAS("Natal"),
+    SAO_JOAO("São João"), HALLOWEEN("Halloween"), CHRISTMAS("Natal"), NEW_YEAR("Ano Novo"),
 }
+
+/** Tamanho da ilha: se adapta sozinho, ou otimizado para celular ou tablet. */
+@Serializable
+enum class DeviceType(val label: String) { AUTO("Automático"), PHONE("Celular"), TABLET("Tablet") }
 
 @Serializable
 enum class ChristmasStyle(val label: String) { SANTA("Gorro vermelho"), GREEN_HAT("Gorro verde") }
@@ -244,6 +249,21 @@ data class IslandSettings(
     val nightEndHour: Int = 7,
     /** Gorro de pijama à noite. */
     val pajamaHat: Boolean = true,
+
+    // Aparelho
+    val deviceType: DeviceType = DeviceType.AUTO,
+
+    // Clima
+    val weatherEnabled: Boolean = true,
+    /** Cidade para o clima quando não há permissão de localização (ex.: "São Paulo"). */
+    val weatherCity: String = "",
+
+    // Ligações, navegação, hora cheia, bateria e leitura facial
+    val callReactions: Boolean = true,
+    val navigationEnabled: Boolean = true,
+    val hourChime: Boolean = true,
+    val lowBatterySleepy: Boolean = true,
+    val faceScanEyes: Boolean = true,
 
     // Relógio do celular: alarmes, timer e cronômetro aparecem na ilha
     val clockAlerts: Boolean = true,

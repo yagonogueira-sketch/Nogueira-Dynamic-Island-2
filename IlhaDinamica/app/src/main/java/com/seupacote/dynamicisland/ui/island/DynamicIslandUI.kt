@@ -75,6 +75,9 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -103,6 +106,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -126,7 +130,17 @@ import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.AppState
 import com.seupacote.dynamicisland.data.AvatarEvent
 import com.seupacote.dynamicisland.data.CalEvent
+import com.seupacote.dynamicisland.data.AlarmState
+import com.seupacote.dynamicisland.data.BatteryState
+import com.seupacote.dynamicisland.data.CallState
 import com.seupacote.dynamicisland.data.CalendarState
+import com.seupacote.dynamicisland.data.DeviceType
+import com.seupacote.dynamicisland.data.FaceScanState
+import com.seupacote.dynamicisland.data.NavInfo
+import com.seupacote.dynamicisland.data.NavState
+import com.seupacote.dynamicisland.data.RingInfo
+import com.seupacote.dynamicisland.data.WeatherInfo
+import com.seupacote.dynamicisland.data.WeatherState
 import com.seupacote.dynamicisland.data.ClockState
 import com.seupacote.dynamicisland.data.GreetingState
 import com.seupacote.dynamicisland.data.DownloadInfo
@@ -157,8 +171,10 @@ import com.seupacote.dynamicisland.service.NotificationActions
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.sin
 
 /**
  * Margem transparente em volta da ilha (para o brilho dos olhos).
@@ -182,13 +198,22 @@ private val MatrixGreen = Color(0xFF00FF66)
 private data class IslandColors(val bg: Color, val accent: Color, val text: Color, val subtle: Color)
 
 /** O que está "ao vivo" na ilha. */
-private enum class Live { NONE, DOWNLOAD, FOCUS, VIDEO, MUSIC }
+private enum class Live { NONE, CALL, DOWNLOAD, NAV, HOUR, WEATHER, FOCUS, VIDEO, MUSIC }
 
-/** Tudo que muda o "clima" da ilha: humor, fantasia, carregador. */
+/** Tudo que muda o "clima" da ilha: humor, fantasia, carregador, ligação, GPS, hora, tempo. */
 private data class Ambience(
     val mood: EyeMood,
     val costume: Costume,
     val charging: Boolean,
+    /** A ilha inteira treme (ligação ou alarme tocando). */
+    val shake: Boolean = false,
+    /** Cochilando: balão de sonho ao lado dos olhos. */
+    val dream: Boolean = false,
+    val call: RingInfo? = null,
+    val nav: NavInfo? = null,
+    val weather: WeatherInfo? = null,
+    val hourText: String? = null,
+    val events: List<CalEvent> = emptyList(),
 )
 
 /** Medidas da ilha já ajustadas ao tamanho da tela. */
@@ -220,6 +245,13 @@ fun DynamicIslandUI() {
     val sick by MoodState.sick.collectAsStateWithLifecycle()
     val audio by MoodState.audio.collectAsStateWithLifecycle()
     val charging by MoodState.charging.collectAsStateWithLifecycle()
+    val lowBattery by BatteryState.low.collectAsStateWithLifecycle()
+    val call by CallState.ringing.collectAsStateWithLifecycle()
+    val alarm by AlarmState.ringing.collectAsStateWithLifecycle()
+    val nav by NavState.info.collectAsStateWithLifecycle()
+    val weather by WeatherState.info.collectAsStateWithLifecycle()
+    val weatherFlash by WeatherState.flash.collectAsStateWithLifecycle()
+    val faceScan by FaceScanState.scanning.collectAsStateWithLifecycle()
 
     // Relógio de minuto em minuto (horário e feriados)
     val minute by produceState(System.currentTimeMillis()) {
@@ -231,9 +263,36 @@ fun DynamicIslandUI() {
     val night = remember(minute, settings) { Holidays.isNight(settings) }
     val costume = remember(minute, settings, night) { Holidays.costume(settings, night) }
 
-    // Adapta a qualquer celular ou tablet: escala pela menor largura da tela
+    // Hora cheia (08h, 09h, 10h...): a hora aparece ao lado dos olhos e eles olham para ela
+    var hourText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(minute) {
+        val c = Calendar.getInstance()
+        if (settings.hourChime && c.get(Calendar.MINUTE) == 0) {
+            hourText = "%02dh".format(c.get(Calendar.HOUR_OF_DAY))
+            delay(7_000L)
+            hourText = null
+        }
+    }
+
+    // Ligação tocando: há quanto tempo (depois de 12 s sem atender fica bravo)
+    val callAge by produceState(0L, call) {
+        val c = call ?: return@produceState
+        while (true) {
+            value = System.currentTimeMillis() - c.since
+            delay(1_000L)
+        }
+    }
+
+    // Sempre se adapta ao aparelho; dá para escolher o tamanho de celular ou de tablet
     val config = LocalConfiguration.current
-    val scale = if (settings.autoScale) (config.smallestScreenWidthDp / 393f).coerceIn(0.85f, 1.35f) else 1f
+    val sw = config.smallestScreenWidthDp
+    val phoneScale = (sw / 393f).coerceIn(0.85f, 1.15f)
+    val tabletScale = (sw / 600f * 1.25f).coerceIn(1.15f, 1.5f)
+    val scale = when (settings.deviceType) {
+        DeviceType.AUTO -> if (sw >= 600) tabletScale else phoneScale
+        DeviceType.PHONE -> phoneScale
+        DeviceType.TABLET -> tabletScale
+    }
     val dims = Dims(settings, scale, config.screenWidthDp.dp)
 
     // Na tela bloqueada fica só a pílula com os olhos (nada de notificação)
@@ -245,28 +304,53 @@ fun DynamicIslandUI() {
     val videoPlaying = m != null && m.playing && m.isVideo && (appNow == null || appNow == m.packageName)
     // Qualquer música tocando (Spotify, YouTube, WhatsApp, player do celular...): a ilha curte junto
     val musicPlaying = settings.musicEnabled && !videoPlaying && ((m != null && m.playing) || audio)
+    val ringing = call?.takeIf { settings.callReactions }
     val live = when {
+        ringing != null -> Live.CALL
         locked -> Live.NONE
         download != null && settings.downloadProgress -> Live.DOWNLOAD
+        nav != null && settings.navigationEnabled -> Live.NAV
+        hourText != null -> Live.HOUR
+        weatherFlash && weather != null && settings.weatherEnabled -> Live.WEATHER
         focus.running -> Live.FOCUS
         videoPlaying && settings.watchVideos -> Live.VIDEO
         musicPlaying -> Live.MUSIC
         else -> Live.NONE
     }
+    // Sono: à noite e com a bateria fraca
+    val sleepyNow = maxOf(sleepy, if (lowBattery && settings.lowBatterySleepy) 0.75f else 0f)
+    val effSleepy = if (live == Live.MUSIC) sleepyNow * 0.4f else sleepyNow
+    val alarmRinging = alarm != null
+    val scanning = faceScan && locked
     val ambience = Ambience(
         mood = EyeMood(
-            sleepy = if (live == Live.MUSIC) sleepy * 0.4f else sleepy,
+            sleepy = if (ringing != null || alarmRinging) 0f else effSleepy,
             stress = stress,
             sick = sick,
             vibing = live == Live.MUSIC,
+            scared = when {
+                alarmRinging -> 1f
+                ringing != null -> if (callAge < 12_000L) 1f else 0.3f
+                else -> 0f
+            },
+            fury = if (ringing != null && callAge >= 12_000L) 1f else 0f,
+            vibrate = ringing != null || alarmRinging,
+            scanning = scanning,
         ),
         costume = costume,
         charging = charging && settings.chargingEffect,
+        shake = ringing != null || alarmRinging,
+        dream = effSleepy > 0.3f && live == Live.NONE && !scanning && ringing == null && !alarmRinging,
+        call = ringing,
+        nav = nav,
+        weather = weather,
+        hourText = hourText,
+        events = events,
     )
 
     val visible = settings.enabled && when {
         locked -> settings.lockScreenEyes
-        settings.hideWhenIdle -> mode != IslandMode.COLLAPSED || live != Live.NONE
+        settings.hideWhenIdle -> mode != IslandMode.COLLAPSED || live != Live.NONE || ambience.shake
         else -> true
     }
 
@@ -436,6 +520,9 @@ private fun IslandSurface(
         locked -> Offset.Zero
         mode == IslandMode.NOTIFICATION_PEEK -> Offset(0f, 0.9f)   // olhando para o aviso embaixo
         watching -> Offset(0f, 1f)
+        // Hora cheia e clima: olham para o lado onde aparece a informação
+        live == Live.HOUR || live == Live.WEATHER -> Offset(1f, 0f)
+        live == Live.NAV -> Offset(0.6f, 0.2f)
         else -> motionGaze
     }
 
@@ -477,10 +564,11 @@ private fun IslandSurface(
     val costume = ambience.costume
     val showNotes = live == Live.MUSIC && settings.musicNotes
     val showMatrix = live == Live.DOWNLOAD && settings.matrixEffect
-    val showLightning = ambience.charging && !locked && !showMatrix
+    // Carregando: letras caindo estilo Matrix no fundo
+    val showChargeMatrix = ambience.charging && !locked && !showMatrix
     val showGhosts = costume == Costume.HALLOWEEN && !locked
     val showConfetti = costume == Costume.CARNIVAL && !locked && !showMatrix
-    val clock = rememberClock(showNotes || showMatrix || showLightning || showGhosts || showConfetti)
+    val clock = rememberClock(showNotes || showMatrix || showChargeMatrix || showGhosts || showConfetti || ambience.shake || ambience.dream)
     val time = { clock.value }
 
     // Halloween: os olhos se fecham quando o fantasma passa na frente deles
@@ -527,7 +615,12 @@ private fun IslandSurface(
                 IslandStateManager.expand()
             }
             IslandMode.COLLAPSED -> {
-                openTab = CardTab.TASKS
+                // Abre no que está aparecendo: GPS → mini mapa, clima → previsão; senão o dia de hoje
+                openTab = when (live) {
+                    Live.NAV -> CardTab.NAV
+                    Live.WEATHER -> CardTab.WEATHER
+                    else -> CardTab.TASKS
+                }
                 IslandStateManager.expand()
             }
         }
@@ -605,6 +698,10 @@ private fun IslandSurface(
         val borderWidth by animateDpAsState(if (cardBorderOn) settings.cardBorderWidthDp.coerceIn(1, 5).dp else 1.dp, tween(350), label = "borderW")
         Box(
             modifier = Modifier
+                // Ligação ou alarme tocando: a ilha inteira vibra
+                .graphicsLayer {
+                    if (ambience.shake) translationX = sin(clock.value * 70f) * 2.5f.dp.toPx() else translationX = 0f
+                }
                 .border(borderWidth, borderColor, shape)
                 .onSizeChanged { islandWidthPx = it.width }
                 .clip(shape)
@@ -614,7 +711,7 @@ private fun IslandSurface(
             // Fundos: imagem escolhida e efeitos animados
             val bg = settings.islandBgPath
             if (bg != null) IslandBackgroundImage(bg, settings.islandBgAlpha, Modifier.matchParentSize())
-            if (showLightning) LightningBackground(time, Modifier.matchParentSize())
+            if (showChargeMatrix) MatrixBackground(MatrixGreen, 9.dp * d.scale, time, Modifier.matchParentSize())
             if (showConfetti) ConfettiBackground(time, Modifier.matchParentSize())
             if (showGhosts) GhostsBackground(time, Modifier.matchParentSize())
             if (showNotes) MusicNotesBackground(colors.accent, time, Modifier.matchParentSize())
@@ -645,9 +742,9 @@ private fun IslandSurface(
                 label = "island"
             ) { m ->
                 when (m) {
-                    IslandMode.COLLAPSED -> Collapsed(d, pillH, live, focus, media, download, now, colors, count, locked, if (costume.corner && !locked) cornerSize else 0.dp)
+                    IslandMode.COLLAPSED -> Collapsed(d, pillH, live, focus, media, download, now, colors, count, locked, if (costume.corner && !locked) cornerSize else 0.dp, ambience, time)
                     IslandMode.NOTIFICATION_PEEK -> Peek(d, current, events, now, colors)
-                    IslandMode.EXPANDED -> Expanded(d, settings, current, count, index, tasks, media, live == Live.MUSIC, openTab, now, colors)
+                    IslandMode.EXPANDED -> Expanded(d, settings, current, count, index, tasks, media, live == Live.MUSIC, openTab, now, colors, ambience)
                 }
             }
         }
@@ -697,6 +794,8 @@ private fun Collapsed(
     count: Int,
     locked: Boolean,
     cornerSlot: Dp,
+    ex: Ambience,
+    time: () -> Float,
 ) {
     Row(Modifier.height(h), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(h * 2f).fillMaxHeight()) {
@@ -736,7 +835,62 @@ private fun Collapsed(
                     Icon(Icons.Rounded.MusicNote, null, tint = colors.accent, modifier = Modifier.size(16.dp))
                 }
             }
+            // Ligação: ícone do telefone na lateral (verde tocando, vermelho quando demora)
+            Live.CALL -> Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                val angry = ex.mood.fury > 0f
+                Box(
+                    Modifier
+                        .size(h - 10.dp)
+                        .clip(CircleShape)
+                        .background(if (angry) Color(0xFFFF3B30) else Color(0xFF34C759)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Call, null, tint = Color.White, modifier = Modifier.size((h - 10.dp) * 0.6f))
+                }
+                val name = ex.call?.name
+                if (!name.isNullOrBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        name, color = colors.text, fontSize = d.sp(12f), fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 96.dp * d.scale)
+                    )
+                }
+            }
+            // GPS em rota: seta, distância e instrução
+            Live.NAV -> Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val n = ex.nav
+                val arrow = n?.arrow
+                if (arrow != null) Image(arrow, null, Modifier.size(h - 10.dp))
+                else Icon(Icons.Rounded.Navigation, null, tint = colors.accent, modifier = Modifier.size(h - 14.dp))
+                Spacer(Modifier.width(6.dp))
+                Column(Modifier.widthIn(max = 150.dp * d.scale)) {
+                    if (!n?.distance.isNullOrBlank()) {
+                        Text(n!!.distance, color = colors.text, fontSize = d.sp(13f), fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    if (!n?.instruction.isNullOrBlank()) {
+                        Text(n!!.instruction, color = colors.subtle, fontSize = d.sp(10f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            // Hora cheia ao lado dos olhos
+            Live.HOUR -> Text(
+                ex.hourText.orEmpty(), color = colors.accent, fontSize = d.sp(16f), fontWeight = FontWeight.Black,
+                modifier = Modifier.padding(end = 14.dp)
+            )
+            // Clima ao desbloquear: ícone + temperatura
+            Live.WEATHER -> Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val w = ex.weather
+                if (w != null) {
+                    WeatherIcon(w.sky, w.isDay, Modifier.size(h - 8.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("${w.temp}°", color = colors.text, fontSize = d.sp(15f), fontWeight = FontWeight.Bold)
+                }
+            }
             Live.VIDEO, Live.NONE -> Unit
+        }
+        // Cochilando: balão de sonho / "zzz" ao lado dos olhos
+        if (ex.dream && live == Live.NONE) {
+            DreamBubble(colors.accent, time, Modifier.size(width = h * 1.4f, height = h))
         }
         if (cornerSlot > 0.dp) Spacer(Modifier.width(cornerSlot + 6.dp))
     }
@@ -882,7 +1036,7 @@ private fun NotifIcon(n: IslandNotification?, colors: IslandColors, size: Dp) {
 // ------------------------------------------------------------------
 
 /** O que o card mostra: tarefas do dia (padrão), notificações ou a música. */
-private enum class CardTab { TASKS, NOTIFS, MUSIC }
+private enum class CardTab { TASKS, NOTIFS, MUSIC, WEATHER, NAV }
 
 @Composable
 private fun Expanded(
@@ -897,9 +1051,12 @@ private fun Expanded(
     initialTab: CardTab,
     now: Long,
     colors: IslandColors,
+    ex: Ambience,
 ) {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(initialTab) }
+    // Se a rota terminou com o mapa aberto, volta para o dia de hoje
+    if (tab == CardTab.NAV && ex.nav == null) tab = CardTab.TASKS
     val nextAlarm by ClockState.nextAlarm.collectAsStateWithLifecycle()
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val dateFmt = remember { SimpleDateFormat("EEE, d MMM", Locale("pt", "BR")) }
@@ -922,9 +1079,11 @@ private fun Expanded(
             Column(Modifier.weight(1f)) {
                 Text(
                     when (tab) {
-                        CardTab.TASKS -> "Tarefas de hoje"
+                        CardTab.TASKS -> "Hoje"
                         CardTab.NOTIFS -> "Notificações"
                         CardTab.MUSIC -> "Tocando agora"
+                        CardTab.WEATHER -> "Previsão do tempo"
+                        CardTab.NAV -> ex.nav?.appName ?: "Navegação"
                     },
                     color = colors.text, fontWeight = FontWeight.Bold, fontSize = d.sp(15f)
                 )
@@ -937,13 +1096,21 @@ private fun Expanded(
         }
 
         when (tab) {
-            CardTab.TASKS -> TodayTasks(d, tasks, colors)
+            CardTab.TASKS -> {
+                TodayEvents(d, ex.events, now, colors)
+                TodayTasks(d, tasks, colors)
+            }
             CardTab.NOTIFS -> NotificationPane(d, settings, n, count, index, colors)
             CardTab.MUSIC -> MusicPane(d, media, musicOn, now, colors)
+            CardTab.WEATHER -> WeatherPane(d, ex.weather, colors)
+            CardTab.NAV -> NavPane(d, ex.nav, colors)
         }
 
-        // Embaixo: notificações, música e IA
+        // Embaixo: (GPS), notificações, música, clima e IA
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            if (ex.nav != null) {
+                RoundAction(Icons.Rounded.Navigation, colors, d, primary = tab == CardTab.NAV) { select(CardTab.NAV) }
+            }
             Box {
                 RoundAction(Icons.Rounded.Notifications, colors, d, primary = tab == CardTab.NOTIFS) { select(CardTab.NOTIFS) }
                 if (count > 0) Badge(count, colors, Modifier.align(Alignment.TopEnd))
@@ -960,8 +1127,165 @@ private fun Expanded(
                     )
                 }
             }
+            if (settings.weatherEnabled) {
+                Box(
+                    Modifier
+                        .size(38.dp * d.scale)
+                        .clip(CircleShape)
+                        .background(if (tab == CardTab.WEATHER) colors.accent else colors.text.copy(alpha = 0.1f))
+                        .clickable { select(CardTab.WEATHER) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val w = ex.weather
+                    if (w != null) WeatherIcon(w.sky, w.isDay, Modifier.size(24.dp * d.scale))
+                    else Icon(Icons.Rounded.WbSunny, null, tint = colors.text, modifier = Modifier.size(19.dp * d.scale))
+                }
+            }
             RoundAction(Icons.Rounded.AutoAwesome, colors, d, primary = false) { NotificationActions.openAssistant(context, voice = false) }
         }
+    }
+}
+
+/** Eventos do calendário de hoje (que ainda não terminaram). */
+@Composable
+private fun TodayEvents(d: Dims, events: List<CalEvent>, now: Long, colors: IslandColors) {
+    val context = LocalContext.current
+    val endOfDay = remember(now / 3_600_000L) {
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59)
+        }.timeInMillis
+    }
+    val today = events.filter { it.begin <= endOfDay && it.end > now }.take(4)
+    if (today.isEmpty()) return
+    val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        today.forEach { e ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.text.copy(alpha = 0.07f))
+                    .clickable { com.seupacote.dynamicisland.data.CalendarRepository.openEvent(context, e.id, e.begin) }
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(width = 4.dp, height = 18.dp * d.scale)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (e.color != 0) Color(e.color) else colors.accent)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when {
+                        e.allDay -> "Dia todo"
+                        e.begin <= now -> "Agora"
+                        else -> fmt.format(Date(e.begin))
+                    },
+                    color = colors.accent, fontSize = d.sp(11f), fontFamily = FontFamily.Monospace
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(e.title, color = colors.text, fontSize = d.sp(13f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                val meeting = e.meetingUrl
+                if (meeting != null) SmallIcon(Icons.Rounded.Videocam, colors, d) { NotificationActions.joinMeeting(context, meeting) }
+            }
+        }
+    }
+}
+
+/** Previsão do tempo detalhada: agora, próximas horas e próximos dias. */
+@Composable
+private fun WeatherPane(d: Dims, w: WeatherInfo?, colors: IslandColors) {
+    val context = LocalContext.current
+    if (w == null) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "Clima indisponível. Permita a localização ou escolha uma cidade nas configurações.",
+                color = colors.subtle, fontSize = d.sp(12f), textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(6.dp))
+            IslandChip(null, "Configurar", colors, d, primary = true) { NotificationActions.openMain(context, "olhos") }
+        }
+        return
+    }
+    val hourFmt = remember { SimpleDateFormat("HH'h'", Locale.getDefault()) }
+    val dayFmt = remember { SimpleDateFormat("EEE", Locale("pt", "BR")) }
+    // Agora
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        WeatherIcon(w.sky, w.isDay, Modifier.size(52.dp * d.scale))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${w.temp}°", color = colors.text, fontSize = d.sp(30f), fontWeight = FontWeight.Bold)
+            Text(
+                w.description + if (w.place.isNotBlank()) " • ${w.place}" else "",
+                color = colors.subtle, fontSize = d.sp(11f), maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text("Sensação ${w.feels}°", color = colors.subtle, fontSize = d.sp(10f))
+            Text("Umidade ${w.humidity}%", color = colors.subtle, fontSize = d.sp(10f))
+            Text("Vento ${w.wind} km/h", color = colors.subtle, fontSize = d.sp(10f))
+        }
+    }
+    // Próximas horas
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.text.copy(alpha = 0.07f))
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        w.hourly.take(6).forEach { h ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(hourFmt.format(Date(h.time)), color = colors.subtle, fontSize = d.sp(10f))
+                WeatherIcon(h.sky, h.isDay, Modifier.size(22.dp * d.scale))
+                Text("${h.temp}°", color = colors.text, fontSize = d.sp(11f), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+    // Próximos dias
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        w.daily.take(5).forEachIndexed { i, day ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (i == 0) "Hoje" else dayFmt.format(Date(day.date)).replaceFirstChar { it.uppercase() },
+                    color = colors.text, fontSize = d.sp(12f), modifier = Modifier.width(44.dp * d.scale)
+                )
+                WeatherIcon(day.sky, true, Modifier.size(20.dp * d.scale))
+                Spacer(Modifier.width(6.dp))
+                Text(if (day.rainProb > 0) "💧${day.rainProb}%" else "", color = colors.subtle, fontSize = d.sp(10f), modifier = Modifier.weight(1f))
+                Text("${day.min}°", color = colors.subtle, fontSize = d.sp(12f))
+                Spacer(Modifier.width(8.dp))
+                Text("${day.max}°", color = colors.text, fontSize = d.sp(12f), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** GPS em rota: mini mapa da sua posição + a próxima manobra. */
+@Composable
+private fun NavPane(d: Dims, nav: NavInfo?, colors: IslandColors) {
+    if (nav == null) return
+    MiniMap(
+        colors.accent,
+        Modifier
+            .fillMaxWidth()
+            .height(150.dp * d.scale)
+            .clip(RoundedCornerShape(16.dp))
+    )
+    Text("© OpenStreetMap", color = colors.subtle, fontSize = 8.sp, modifier = Modifier.padding(start = 4.dp))
+    InfoRow(colors, onClick = { runCatching { nav.contentIntent?.send() } }) {
+        val arrow = nav.arrow
+        if (arrow != null) Image(arrow, null, Modifier.size(34.dp * d.scale))
+        else Icon(Icons.Rounded.Navigation, null, tint = colors.accent, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            if (nav.distance.isNotBlank()) Text(nav.distance, color = colors.text, fontSize = d.sp(16f), fontWeight = FontWeight.Bold)
+            if (nav.instruction.isNotBlank()) Text(nav.instruction, color = colors.text, fontSize = d.sp(12f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (nav.eta.isNotBlank()) Text(nav.eta, color = colors.subtle, fontSize = d.sp(10f), maxLines = 1)
+        }
+        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = colors.subtle, modifier = Modifier.size(18.dp))
     }
 }
 

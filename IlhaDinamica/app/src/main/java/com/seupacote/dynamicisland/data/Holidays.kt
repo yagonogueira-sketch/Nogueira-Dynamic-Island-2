@@ -8,7 +8,8 @@ import java.util.Calendar
  *  - Páscoa (semana santa até o domingo): orelhas de coelho
  *  - São João (o mês de junho): chapéu de palha
  *  - Halloween (25 a 31 de outubro): abóbora no canto e fantasmas passando
- *  - Natal (1 a 26 de dezembro): gorro de Papai Noel com barba, ou gorro verde
+ *  - Natal (1 a 26 de dezembro): gorro vermelho ou gorro verde
+ *  - Ano Novo (27 de dezembro a 2 de janeiro): gravatinha borboleta branca
  *  - À noite (21h às 6h59 por padrão): gorro de pijama no lugar do chapéu
  */
 object Holidays {
@@ -50,6 +51,7 @@ object Holidays {
             month == Calendar.JUNE -> CostumePick.SAO_JOAO
             month == Calendar.OCTOBER && day >= 25 -> CostumePick.HALLOWEEN
             month == Calendar.DECEMBER && day <= 26 -> CostumePick.CHRISTMAS
+            (month == Calendar.DECEMBER && day >= 27) || (month == Calendar.JANUARY && day <= 2) -> CostumePick.NEW_YEAR
             else -> null
         }
     }
@@ -74,6 +76,7 @@ object Holidays {
             CostumePick.SAO_JOAO -> Costume.SAO_JOAO
             CostumePick.HALLOWEEN -> Costume.HALLOWEEN
             CostumePick.CHRISTMAS -> if (s.christmasStyle == ChristmasStyle.SANTA) Costume.SANTA else Costume.GREEN_HAT
+            CostumePick.NEW_YEAR -> Costume.NEW_YEAR
             else -> Costume.NONE
         }
         // À noite o gorro de pijama substitui o chapéu (enfeites de canto continuam)

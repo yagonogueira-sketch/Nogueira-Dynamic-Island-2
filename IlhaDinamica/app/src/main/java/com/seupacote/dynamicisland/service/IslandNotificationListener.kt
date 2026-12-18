@@ -8,7 +8,11 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
+import com.seupacote.dynamicisland.data.AlarmState
 import com.seupacote.dynamicisland.data.AppFilterMode
+import com.seupacote.dynamicisland.data.CallState
+import com.seupacote.dynamicisland.data.NavInfo
+import com.seupacote.dynamicisland.data.NavState
 import com.seupacote.dynamicisland.data.DownloadInfo
 import com.seupacote.dynamicisland.data.DownloadState
 import com.seupacote.dynamicisland.data.NotifKind
@@ -41,6 +45,9 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val settings = Graph.settings.state.value
         val n = sbn.notification
+
+        // Ligação tocando, alarme tocando e navegação (Waze / Google Maps)
+        if (handleSpecial(sbn, settings)) return
 
         // Downloads (qualquer app): a borda da ilha acompanha a porcentagem
         if (settings.downloadProgress && trackDownload(sbn)) return
@@ -122,8 +129,59 @@ class IslandNotificationListener : NotificationListenerService() {
         )
     }
 
+    /** Trata ligações, alarmes e navegação. Retorna true se a notificação já foi usada. */
+    private fun handleSpecial(sbn: StatusBarNotification, settings: com.seupacote.dynamicisland.data.IslandSettings): Boolean {
+        val n = sbn.notification
+        val extras = n.extras
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+
+        // Ligação: tocando (assustado) ou já atendida (encerra o susto)
+        if (n.category == Notification.CATEGORY_CALL) {
+            if (!settings.callReactions) return false
+            val callType = extras.getInt("android.callType", 0) // 1 = chamada recebida
+            val incoming = callType == 1 || (callType == 0 && n.fullScreenIntent != null)
+            if (incoming) CallState.ring(sbn.key, title.ifEmpty { null }) else CallState.end(sbn.key)
+            return true
+        }
+
+        // Alarme tocando: a ilha vibra (o aviso do relógio continua aparecendo normalmente)
+        if (n.category == Notification.CATEGORY_ALARM && n.fullScreenIntent != null && settings.clockAlerts) {
+            AlarmState.ring(sbn.key, title.ifEmpty { null })
+        }
+
+        // Navegação em rota: distância, instrução e seta da manobra
+        if (settings.navigationEnabled && sbn.packageName in NAV_APPS &&
+            (sbn.isOngoing || n.category == "navigation")
+        ) {
+            val sub = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+            val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+            val arrow = runCatching {
+                (n.getLargeIcon()?.loadDrawable(this))?.toBitmap(96, 96)?.asImageBitmap()
+            }.getOrNull()
+            val appName = runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+            }.getOrDefault("GPS")
+            // Google Maps: título = distância ("200 m"), texto = instrução. Waze às vezes inverte.
+            val titleIsDistance = Regex("""^\d+([.,]\d+)?\s*(m|km|ft|mi)\b""", RegexOption.IGNORE_CASE).containsMatchIn(title)
+            val distance = if (titleIsDistance) title else Regex("""\d+([.,]\d+)?\s*(m|km)\b""").find(text)?.value ?: ""
+            val instruction = when {
+                titleIsDistance -> text.ifEmpty { big }
+                else -> title.ifEmpty { text }
+            }
+            if (instruction.isNotEmpty() || distance.isNotEmpty()) {
+                NavState.update(NavInfo(sbn.key, sbn.packageName, appName, distance, instruction, sub, arrow, n.contentIntent))
+            }
+            return true
+        }
+        return false
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
+        CallState.end(sbn.key)
+        AlarmState.stop(sbn.key)
+        NavState.clear(sbn.key)
         IslandStateManager.removeByKey(sbn.key)
         val d = DownloadState.info.value
         if (d != null && d.key == sbn.key) {
@@ -237,6 +295,9 @@ class IslandNotificationListener : NotificationListenerService() {
 
     companion object {
         /** Apps de relógio mais comuns (Google, Samsung, Xiaomi, Motorola, OnePlus...). */
+        /** Apps de GPS em rota. */
+        val NAV_APPS = setOf("com.google.android.apps.maps", "com.waze", "com.google.android.apps.mapslite", "com.here.app.maps")
+
         val CLOCK_APPS = setOf(
             "com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage",
             "com.miui.clock", "com.android.alarmclock", "com.motorola.timeweatherwidget",

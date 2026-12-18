@@ -323,3 +323,88 @@ object IslandHost {
 
     fun set(a: HostAnchor?) { _anchor.value = a }
 }
+
+// ------------------------------------------------------------------
+// Bateria
+// ------------------------------------------------------------------
+
+object BatteryState {
+    private val _low = MutableStateFlow(false)
+    /** Bateria fraca (15% ou menos) e fora da tomada: a ilha fica sonolenta. */
+    val low: StateFlow<Boolean> = _low.asStateFlow()
+
+    fun update(level: Int, charging: Boolean) {
+        val low = level in 0..15 && !charging
+        if (_low.value != low) _low.value = low
+    }
+}
+
+// ------------------------------------------------------------------
+// Ligação tocando e alarme tocando
+// ------------------------------------------------------------------
+
+data class RingInfo(val key: String, val since: Long, val name: String?)
+
+object CallState {
+    private val _ringing = MutableStateFlow<RingInfo?>(null)
+    val ringing: StateFlow<RingInfo?> = _ringing.asStateFlow()
+
+    fun ring(key: String, name: String?) {
+        val cur = _ringing.value
+        _ringing.value = if (cur != null) cur.copy(name = name ?: cur.name) else RingInfo(key, System.currentTimeMillis(), name)
+    }
+
+    fun end(key: String? = null) {
+        val cur = _ringing.value ?: return
+        if (key == null || cur.key == key || key == "phone") _ringing.value = null
+    }
+}
+
+object AlarmState {
+    private val _ringing = MutableStateFlow<RingInfo?>(null)
+    val ringing: StateFlow<RingInfo?> = _ringing.asStateFlow()
+
+    fun ring(key: String, name: String?) {
+        if (_ringing.value?.key != key) _ringing.value = RingInfo(key, System.currentTimeMillis(), name)
+    }
+
+    fun stop(key: String) { if (_ringing.value?.key == key) _ringing.value = null }
+}
+
+// ------------------------------------------------------------------
+// Navegação (Waze / Google Maps em rota)
+// ------------------------------------------------------------------
+
+data class NavInfo(
+    val key: String,
+    val packageName: String,
+    val appName: String,
+    /** Distância até a próxima manobra (ex.: "200 m"). */
+    val distance: String,
+    /** Instrução (ex.: "Vire à direita na Rua X"). */
+    val instruction: String,
+    /** Chegada / tempo restante (ex.: "12 min • 14:32"). */
+    val eta: String,
+    /** Seta da manobra (ícone grande da notificação), se houver. */
+    val arrow: ImageBitmap?,
+    val contentIntent: android.app.PendingIntent?,
+)
+
+object NavState {
+    private val _info = MutableStateFlow<NavInfo?>(null)
+    val info: StateFlow<NavInfo?> = _info.asStateFlow()
+
+    fun update(i: NavInfo) { _info.value = i }
+    fun clear(key: String) { if (_info.value?.key == key) _info.value = null }
+}
+
+// ------------------------------------------------------------------
+// Leitura facial (tela ligou bloqueada: o sistema provavelmente está lendo o rosto)
+// ------------------------------------------------------------------
+
+object FaceScanState {
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
+    fun set(on: Boolean) { if (_scanning.value != on) _scanning.value = on }
+}

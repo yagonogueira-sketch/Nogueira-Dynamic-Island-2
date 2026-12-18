@@ -65,6 +65,24 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             when (intent?.action) {
+                // Bateria fraca → sonolento
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+                    if (level >= 0) com.seupacote.dynamicisland.data.BatteryState.update(level * 100 / scale, charging)
+                    MoodState.setCharging(charging)
+                }
+                // Ligação tocando (precisa da permissão "Ligações")
+                android.telephony.TelephonyManager.ACTION_PHONE_STATE_CHANGED -> {
+                    if (!Graph.settings.state.value.callReactions) return
+                    when (intent.getStringExtra(android.telephony.TelephonyManager.EXTRA_STATE)) {
+                        android.telephony.TelephonyManager.EXTRA_STATE_RINGING ->
+                            com.seupacote.dynamicisland.data.CallState.ring("phone", null)
+                        else -> com.seupacote.dynamicisland.data.CallState.end("phone")
+                    }
+                }
                 Intent.ACTION_USER_PRESENT -> {
                     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
                     if (hour in 0..4) IslandStateManager.ambientLater(AnimKind.SLEEPY, delayMs = 2_500L, cooldownMs = 10 * 60_000L)
@@ -97,6 +115,8 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
             addAction(Intent.ACTION_BATTERY_LOW)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(android.telephony.TelephonyManager.ACTION_PHONE_STATE_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
         }

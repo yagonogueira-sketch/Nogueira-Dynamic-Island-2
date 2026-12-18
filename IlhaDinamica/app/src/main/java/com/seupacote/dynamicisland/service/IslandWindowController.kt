@@ -27,6 +27,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandPosition
 import com.seupacote.dynamicisland.data.IslandStateManager
+import com.seupacote.dynamicisland.data.FaceScanState
 import com.seupacote.dynamicisland.data.HostAnchor
 import com.seupacote.dynamicisland.data.IslandBackground
 import com.seupacote.dynamicisland.data.IslandHost
@@ -83,9 +84,24 @@ class IslandWindowController(
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> IslandStateManager.setScreenLocked(true)
-                Intent.ACTION_SCREEN_ON -> IslandStateManager.setScreenLocked(keyguard.isKeyguardLocked)
+                Intent.ACTION_SCREEN_OFF -> {
+                    IslandStateManager.setScreenLocked(true)
+                    FaceScanState.set(false)
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    val locked = keyguard.isKeyguardLocked
+                    IslandStateManager.setScreenLocked(locked)
+                    // Tela ligou bloqueada: o sistema costuma ler o rosto agora → olhos fixos e verdes
+                    if (locked && Graph.settings.state.value.faceScanEyes) {
+                        FaceScanState.set(true)
+                        lifecycleScope.launch {
+                            delay(3_500L)
+                            FaceScanState.set(false)
+                        }
+                    }
+                }
                 Intent.ACTION_USER_PRESENT -> {
+                    FaceScanState.set(false)
                     IslandStateManager.setScreenLocked(false)
                     IslandStateManager.onUnlocked()
                     watchers.onUnlock()

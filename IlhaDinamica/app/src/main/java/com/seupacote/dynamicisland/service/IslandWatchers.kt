@@ -22,6 +22,7 @@ import com.seupacote.dynamicisland.data.IslandStateManager
 import com.seupacote.dynamicisland.data.ClockState
 import com.seupacote.dynamicisland.data.GreetingState
 import com.seupacote.dynamicisland.data.Holidays
+import com.seupacote.dynamicisland.data.WeatherState
 import com.seupacote.dynamicisland.data.MoodState
 import com.seupacote.dynamicisland.data.MotionState
 import com.seupacote.dynamicisland.data.AnimKind
@@ -68,6 +69,7 @@ class IslandWatchers(private val context: Context) : SensorEventListener {
                 if (tick % 30 == 0) checkCalendar(now)
                 if (tick % 15 == 3) checkMood(now)
                 if (tick % 60 == 30) ClockState.refresh(context)
+                if (tick % 1800 == 40 && power.isInteractive) Graph.appScope.launch { WeatherState.refresh(context) }
                 if (tick % 5 == 1) MoodState.setAudio(runCatching { audio.isMusicActive }.getOrDefault(false))
                 if (tick % 30 == 5) checkWellbeing(now)
                 if (tick % 60 == 10) {
@@ -228,6 +230,16 @@ class IslandWatchers(private val context: Context) : SensorEventListener {
         val s = Graph.settings.state.value
         ClockState.refresh(context)
         showGreeting(s)
+        // Clima: ícone e temperatura na ilha toda vez que desbloqueia
+        if (s.weatherEnabled) Graph.appScope.launch {
+            WeatherState.refresh(context)
+            if (WeatherState.info.value != null) {
+                delay(1_200L)
+                WeatherState.setFlash(true)
+                delay(6_000L)
+                WeatherState.setFlash(false)
+            }
+        }
         if (!s.dailySummary) return
         val cal = Calendar.getInstance()
         if (cal.get(Calendar.HOUR_OF_DAY) < 5) return

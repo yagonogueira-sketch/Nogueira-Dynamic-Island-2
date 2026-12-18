@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +39,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.ChristmasStyle
 import com.seupacote.dynamicisland.data.CostumePick
+import com.seupacote.dynamicisland.data.DeviceType
 import com.seupacote.dynamicisland.data.Holidays
+import com.seupacote.dynamicisland.data.WeatherState
 import com.seupacote.dynamicisland.data.IslandBackground
 import com.seupacote.dynamicisland.data.EyeSettings
 import com.seupacote.dynamicisland.data.EyeShape
@@ -46,6 +50,7 @@ import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandPosition
 import com.seupacote.dynamicisland.data.IslandStateManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -205,6 +210,54 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
             SettingSwitch("Vibrar ao reagir", null, s.haptics) { v -> Graph.settings.update { it.copy(haptics = v) } }
         }
 
+        SectionCard("Clima") {
+            val scope = rememberCoroutineScope()
+            SettingSwitch(
+                "Mostrar o clima",
+                "Ícone e temperatura ao desbloquear; previsão detalhada no card",
+                s.weatherEnabled
+            ) { v -> Graph.settings.update { it.copy(weatherEnabled = v) } }
+            OutlinedTextField(
+                value = s.weatherCity,
+                onValueChange = { v -> Graph.settings.update { it.copy(weatherCity = v.take(60)) } },
+                label = { Text("Cidade (se não permitir a localização)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            AssistChip(
+                onClick = {
+                    scope.launch {
+                        WeatherState.refresh(ctx, force = true)
+                        Toast.makeText(
+                            ctx,
+                            WeatherState.info.value?.let { "Agora: ${it.temp}° • ${it.description}" } ?: "Não consegui pegar o clima.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                label = { Text("Atualizar clima agora") }
+            )
+        }
+
+        SectionCard("Ligações, GPS e mais") {
+            SettingSwitch("Ligação tocando", "Olhos assustados e tremendo; se demorar para atender ficam bravos e aparece o telefone", s.callReactions) { v ->
+                Graph.settings.update { it.copy(callReactions = v) }
+            }
+            SettingSwitch("Navegação (Waze / Google Maps)", "Mostra a próxima manobra; toque para abrir o mini mapa", s.navigationEnabled) { v ->
+                Graph.settings.update { it.copy(navigationEnabled = v) }
+            }
+            SettingSwitch("Hora cheia", "A cada hora (08h, 09h...) a hora aparece ao lado dos olhos", s.hourChime) { v ->
+                Graph.settings.update { it.copy(hourChime = v) }
+            }
+            SettingSwitch("Sono com bateria fraca", "Com 15% ou menos os olhos ficam sonolentos e cochilam", s.lowBatterySleepy) { v ->
+                Graph.settings.update { it.copy(lowBatterySleepy = v) }
+            }
+            SettingSwitch("Leitura facial", "Ao ligar a tela bloqueada, os olhos ficam fixos e verdes enquanto o sistema lê o rosto", s.faceScanEyes) { v ->
+                Graph.settings.update { it.copy(faceScanEyes = v) }
+            }
+        }
+
         SectionCard("Horário") {
             SettingSwitch(
                 "Olhos com sono à noite",
@@ -267,7 +320,7 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
                     Graph.settings.update { it.copy(islandBgAlpha = v / 100f) }
                 }
             }
-            SettingSwitch("Raios ao carregar", "Raios caindo no fundo da ilha enquanto o celular carrega", s.chargingEffect) { v ->
+            SettingSwitch("Letras caindo ao carregar", "Letras caindo estilo Matrix no fundo da ilha enquanto o celular carrega", s.chargingEffect) { v ->
                 Graph.settings.update { it.copy(chargingEffect = v) }
             }
         }
@@ -355,11 +408,17 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
             SettingSlider("Altura da pílula", s.collapsedSizeDp, 24..48, " dp") { v -> Graph.settings.update { it.copy(collapsedSizeDp = v) } }
             SettingSlider("Largura do aviso", s.peekWidthDp, 220..380, " dp") { v -> Graph.settings.update { it.copy(peekWidthDp = v) } }
             SettingSlider("Largura do card", s.expandedWidthDp, 300..420, " dp") { v -> Graph.settings.update { it.copy(expandedWidthDp = v) } }
-            SettingSwitch(
-                "Adaptar ao aparelho",
-                "Ajusta o tamanho da ilha à tela de qualquer celular ou tablet",
-                s.autoScale
-            ) { v -> Graph.settings.update { it.copy(autoScale = v) } }
+            Text("Aparelho", style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DeviceType.entries.forEach { t ->
+                    FilterChip(selected = s.deviceType == t, onClick = { Graph.settings.update { it.copy(deviceType = t) } }, label = { Text(t.label) })
+                }
+            }
+            Text(
+                "A ilha sempre se adapta à tela; em Tablet ela fica maior e o card mais largo.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Text("Posição", style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
