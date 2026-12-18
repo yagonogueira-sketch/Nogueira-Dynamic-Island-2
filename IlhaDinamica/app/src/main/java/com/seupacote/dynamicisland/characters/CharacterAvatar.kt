@@ -194,7 +194,7 @@ fun CharacterAvatar(
                         draw()
                     } else {
                         // Zoom no rosto, cortando só embaixo (o avatar ainda pode sair pelos lados e por cima)
-                        clipRect(-size.width * 3f, -size.height * 3f, size.width * 4f, size.height) {
+                        clipRect(-this.size.width * 3f, -this.size.height * 3f, this.size.width * 4f, this.size.height) {
                             scale(1f + 0.75f * z, pt(0.5f, 0.1f)) { draw() }
                         }
                     }
