@@ -17,7 +17,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 
 > Troque `com.seupacote.dynamicisland` pelo seu pacote antes de publicar.
 
-## O que o app faz (v2.4)
+## O que o app faz (v2.5)
 
 | Recurso | Como funciona |
 |---|---|
@@ -48,6 +48,11 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 | **Relógio do celular** | Alarmes, timer e cronômetro aparecem na ilha; o próximo alarme aparece no card. |
 | **Card (v2.4)** | Abre e fecha de forma fluida, tem borda com cor e espessura personalizáveis e fecha ao tocar fora dele. |
 | **Fundo de vidro** | Vidro escuro ou claro: a ilha fica transparente e fosca, só os olhos com cor; com o card aberto o fundo do celular fica desfocado (Android 12+). |
+| **Clima (v2.5)** | Ao desbloquear: ícone (sol, sol com nuvem, nuvem com raio; lua de noite) e temperatura. No card: previsão das próximas horas e dias (Open-Meteo). |
+| **Ligações e alarme** | Ligação tocando: olhos assustados e tremendo, telefone na lateral; depois de 12 s fica bravo. Alarme tocando: a ilha vibra. |
+| **GPS** | Waze / Google Maps em rota: seta, distância e instrução na ilha; toque para abrir o mini mapa (OpenStreetMap). |
+| **Sono** | À noite ou com bateria fraca cochila de vez em quando e sonha: balão com letras caindo estilo Matrix. |
+| **Mais** | Hora cheia ao lado dos olhos, olhos verdes e fixos na leitura facial, gravatinha no Ano Novo, letras Matrix ao carregar, tamanho de celular ou tablet. |
 
 ### Gestos
 - **Toque**: abre/fecha · **Deslizar para baixo**: expande · **para cima**: recolhe
