@@ -73,7 +73,10 @@ data class IslandSettings(
     val haptics: Boolean = true,
 
     // Personagem
-    val characterId: String = "kaze",
+    /** "avatar" = avatar 3D criado no app; "custom" = imagem/Lottie importada. */
+    val characterId: String = "avatar",
+    val avatar: AvatarConfig = AvatarConfig(),
+    val avatarName: String = "Meu avatar",
     val customCharacterPath: String? = null,
     val customCharacterType: CustomCharacterType? = null,
     val customCharacterName: String = "Meu personagem",

@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -38,18 +40,18 @@ import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.seupacote.dynamicisland.data.AnimKind
+import com.seupacote.dynamicisland.data.AvatarConfig
+import com.seupacote.dynamicisland.data.AvatarMove
 import com.seupacote.dynamicisland.data.CustomCharacterType
 import com.seupacote.dynamicisland.data.IslandSettings
 import com.seupacote.dynamicisland.data.Reaction
 import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.sin
 
 // ------------------------------------------------------------------
-// Estado da animação (compartilhado entre personagem, efeitos e notificação)
+// Estado da animação (compartilhado entre avatar, efeitos e notificação)
 // ------------------------------------------------------------------
 
 @Stable
@@ -59,16 +61,16 @@ class AvatarAnim {
 }
 
 fun durationFor(kind: AnimKind) = when (kind) {
-    AnimKind.SIGNATURE -> 2400
-    AnimKind.GROUP -> 1300
-    AnimKind.TAP -> 600
+    AnimKind.SIGNATURE -> 2100
+    AnimKind.GROUP -> 1500
+    AnimKind.TAP -> 650
     AnimKind.SURPRISED -> 1200
     AnimKind.ANGRY -> 1400
 }
 
 /**
  * A cada novo [tick] toca a animação [kind].
- * [shouldPlay] permite não repetir uma animação já vista (ex.: quando a ilha reaparece).
+ * [shouldPlay] evita repetir uma animação já vista (ex.: quando a ilha reaparece).
  */
 @Composable
 fun rememberAvatarAnim(
@@ -91,14 +93,16 @@ fun rememberAvatarAnim(
     return anim
 }
 
-/** Onde está a notificação em relação ao centro do personagem (em px). */
+/** Onde está a notificação em relação ao centro do avatar (em px). */
 data class InteractionTargets(val icon: Offset, val content: Offset)
 
+/** Enquadramento: corpo inteiro ou só o rosto (miniaturas do editor). */
+enum class AvatarFocus { FULL, HEAD }
+
 /**
- * Personagem de corpo inteiro:
+ * Avatar 3D de corpo inteiro (ou a imagem/Lottie importada):
  *  - respira e pisca o tempo todo
  *  - toca a animação de [anim] (ou uma própria, a partir de [reactionTick] e [kind])
- *  - [targets] diz onde está a notificação, para ir até ela (voar, socar, cortar)
  */
 @Composable
 fun CharacterAvatar(
@@ -107,42 +111,41 @@ fun CharacterAvatar(
     reactionTick: Int,
     modifier: Modifier = Modifier,
     characterIdOverride: String? = null,
+    avatarOverride: AvatarConfig? = null,
     reactionDelayMs: Long = 0L,
     kind: AnimKind = AnimKind.SIGNATURE,
     anim: AvatarAnim? = null,
+    focus: AvatarFocus = AvatarFocus.FULL,
+    /** 0 = corpo inteiro, 1 = rosto em close (usado no círculo da ilha). */
+    headZoom: () -> Float = { 0f },
     targets: () -> InteractionTargets? = { null },
 ) {
     val own = rememberAvatarAnim(if (anim == null) reactionTick else 0, kind, reactionDelayMs)
     val a = anim ?: own
 
-    val characterId = characterIdOverride ?: settings.characterId
-    val isCustom = characterId == CUSTOM_CHARACTER_ID && settings.customCharacterPath != null
-    val def = Characters.byId(characterId)
+    val wantsCustom = (characterIdOverride ?: settings.characterId) == CUSTOM_CHARACTER_ID
+    val isCustom = avatarOverride == null && wantsCustom && settings.customCharacterPath != null
+    val cfg = avatarOverride ?: settings.avatar
 
     val idle = rememberInfiniteTransition(label = "idle")
     val breath by idle.animateFloat(
-        initialValue = 0.97f, targetValue = 1.03f,
-        animationSpec = infiniteRepeatable(tween(1700), RepeatMode.Reverse), label = "breath"
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "breath"
     )
     val eyeOpen by idle.animateFloat(
         initialValue = 1f, targetValue = 1f,
         animationSpec = infiniteRepeatable(
             keyframes {
-                durationMillis = 4200
-                1f at 3800
-                0.08f at 3920
-                1f at 4050
+                durationMillis = 4300
+                1f at 3900
+                0.05f at 4010
+                1f at 4130
             }
         ),
         label = "blink"
     )
 
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        // Efeitos atrás (aura, poça de sombra)
-        Canvas(Modifier.fillMaxSize()) {
-            avatarEffects(def, a.kind, a.progress.value, behind = true, custom = isCustom)
-        }
-
         Box(
             Modifier
                 .fillMaxSize()
@@ -151,10 +154,12 @@ fun CharacterAvatar(
                     if (isCustom && a.kind == AnimKind.SIGNATURE) {
                         applyCustomReaction(settings.customReaction, p, this.size.minDimension)
                     } else {
-                        applyMotion(def.signature, a.kind, p, this.size.minDimension, if (isCustom) null else targets())
+                        applyMotion(cfg.move, a.kind, p, this.size.minDimension)
                     }
-                    scaleX *= breath
-                    scaleY *= breath
+                    if (focus == AvatarFocus.FULL) {
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                        scaleY *= 1f + 0.012f * breath
+                    }
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -179,16 +184,27 @@ fun CharacterAvatar(
             } else {
                 Canvas(Modifier.fillMaxSize()) {
                     val p = a.progress.value
-                    val face = poseFor(def, a.kind, p, eyeOpen)
-                    if (a.kind == AnimKind.GROUP && p < 1f) drawClones(def, face, p)
-                    drawCharacter(def, face)
+                    val pose = poseFor(cfg.move, a.kind, p, eyeOpen)
+                    val draw: DrawScope.() -> Unit = {
+                        if (a.kind == AnimKind.GROUP && p < 1f) drawClones(cfg, pose, p)
+                        drawAvatar(cfg, pose)
+                    }
+                    val z = if (focus == AvatarFocus.HEAD) 1f else headZoom().coerceIn(0f, 1f)
+                    if (z <= 0.01f) {
+                        draw()
+                    } else {
+                        // Zoom no rosto, cortando só embaixo (o avatar ainda pode sair pelos lados e por cima)
+                        clipRect(-size.width * 3f, -size.height * 3f, size.width * 4f, size.height) {
+                            scale(1f + 0.75f * z, pt(0.5f, 0.1f)) { draw() }
+                        }
+                    }
                 }
             }
         }
 
-        // Efeitos na frente ("!" de surpresa, marca de bravo, "..." do vigilante)
+        // Efeitos na frente ("!" de surpresa, marca de bravo)
         Canvas(Modifier.fillMaxSize()) {
-            avatarEffects(def, a.kind, a.progress.value, behind = false, custom = isCustom)
+            avatarEffects(a.kind, a.progress.value)
         }
     }
 }
@@ -211,128 +227,80 @@ internal fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 internal fun seg(p: Float, a: Float, b: Float) = ((p - a) / (b - a)).coerceIn(0f, 1f)
 /** Sobe de 0 a 1 entre a..b, fica em 1 e volta a 0 entre c..d. */
 internal fun window(p: Float, a: Float, b: Float, c: Float, d: Float) = smooth(a, b, p) * (1f - smooth(c, d, p))
-/** Fração dentro de cada tiro (0..1), para o tranco das armas. */
-internal fun shotPhase(p: Float) = ((p - 0.14f) / 0.085f).let { it - floor(it) }
 private fun GraphicsLayerScope.sc(v: Float) { scaleX = v; scaleY = v }
 
 // ------------------------------------------------------------------
-// Movimento do personagem
+// Movimento do corpo
 // ------------------------------------------------------------------
 
-private fun GraphicsLayerScope.applyMotion(sig: Signature, kind: AnimKind, p: Float, px: Float, t: InteractionTargets?) {
+private fun GraphicsLayerScope.applyMotion(move: AvatarMove, kind: AnimKind, p: Float, px: Float) {
     if (p >= 1f) return
     val d = 1f - p
     when (kind) {
         AnimKind.TAP -> {
-            val k = sin(p * PI_F * 2f) * d * 0.15f
+            transformOrigin = TransformOrigin(0.5f, 1f)
+            val k = sin(p * PI_F * 2f) * d * 0.1f
             scaleX = 1f + k; scaleY = 1f - k
         }
         AnimKind.SURPRISED -> {
-            translationY = -sin(seg(p, 0f, 0.4f) * PI_F) * px * 0.45f
-            sc(1f + 0.1f * sin(p * PI_F))
+            translationY = -sin(seg(p, 0f, 0.35f) * PI_F) * px * 0.3f
         }
         AnimKind.ANGRY -> {
-            rotationZ = sin(p * PI_F * 10f) * d * 8f
-            translationX = sin(p * PI_F * 14f) * d * px * 0.05f
+            translationX = sin(p * PI_F * 16f) * d * px * 0.04f
+            rotationZ = sin(p * PI_F * 10f) * d * 5f
         }
-        AnimKind.GROUP -> { translationY = -abs(sin(p * PI_F * 2f)) * d * px * 0.2f }
-        AnimKind.SIGNATURE -> signatureMotion(sig, p, px, t)
+        AnimKind.GROUP -> { translationY = -abs(sin(p * PI_F * 2f)) * d * px * 0.15f }
+        AnimKind.SIGNATURE -> moveMotion(move, p, px)
     }
 }
 
-private fun GraphicsLayerScope.signatureMotion(sig: Signature, p: Float, px: Float, t: InteractionTargets?) {
-    val icon = t?.icon ?: Offset.Zero
-    val content = t?.content ?: Offset.Zero
-    when (sig) {
-        // Ninja: inclina para trás e lança a shuriken
-        Signature.SMOKE -> {
-            rotationZ = when {
-                p < 0.12f -> -8f * seg(p, 0f, 0.12f)
-                p < 0.2f -> mix(-8f, 10f, seg(p, 0.12f, 0.2f))
-                else -> 10f * (1f - seg(p, 0.2f, 0.4f))
-            }
-        }
-        // Herói voador: sai da ilha, voa até a notificação, segura e volta
-        Signature.FLY -> {
+private fun GraphicsLayerScope.moveMotion(move: AvatarMove, p: Float, px: Float) {
+    when (move) {
+        AvatarMove.WAVE -> { rotationZ = 4f * sin(p * PI_F * 4f) * window(p, 0.05f, 0.15f, 0.8f, 0.95f) }
+        AvatarMove.JUMP -> {
             transformOrigin = TransformOrigin(0.5f, 1f)
-            val holdX = icon.x
-            val holdY = icon.y + px * 0.55f
+            val t = seg(p, 0f, 0.8f)
+            val hop = abs(sin(t * PI_F * 2f))
+            translationY = -hop * px * 0.32f * (1f - t * 0.3f)
+            val land = (1f - hop).let { if (t > 0f && t < 1f) it * it else 0f }
+            scaleY = 1f - 0.1f * land; scaleX = 1f + 0.08f * land
+        }
+        AvatarMove.DANCE -> {
+            transformOrigin = TransformOrigin(0.5f, 1f)
+            val w = window(p, 0f, 0.08f, 0.85f, 1f)
+            rotationZ = sin(p * PI_F * 6f) * 9f * w
+            translationX = sin(p * PI_F * 6f) * px * 0.05f * w
+            translationY = -abs(sin(p * PI_F * 12f)) * px * 0.05f * w
+        }
+        AvatarMove.THUMBS_UP -> {
+            transformOrigin = TransformOrigin(0.5f, 1f)
+            sc(1f + 0.06f * sin(seg(p, 0.12f, 0.32f) * PI_F))
+        }
+        AvatarMove.PHONE -> { rotationZ = -4f * window(p, 0.08f, 0.2f, 0.75f, 0.9f) }
+        AvatarMove.HEARTS -> {
+            transformOrigin = TransformOrigin(0.5f, 1f)
+            rotationZ = sin(p * PI_F * 3f) * 4f * window(p, 0.1f, 0.2f, 0.8f, 0.95f)
+        }
+        AvatarMove.SPIN -> {
+            cameraDistance = 14f * density
+            rotationY = 360f * easeOutCubic(seg(p, 0.05f, 0.6f))
+            translationY = -sin(seg(p, 0.05f, 0.6f) * PI_F) * px * 0.15f
+        }
+        AvatarMove.PEEK -> {
             when {
-                p < 0.08f -> {
-                    val k = sin(seg(p, 0f, 0.08f) * PI_F)
-                    scaleY = 1f - 0.15f * k; scaleX = 1f + 0.1f * k
+                p < 0.22f -> { translationY = easeIn(seg(p, 0f, 0.22f)) * px * 1.1f }
+                p < 0.3f -> { translationY = px * 1.1f; alpha = 0f }
+                p < 0.48f -> {
+                    val e = easeOutBack(seg(p, 0.3f, 0.48f))
+                    translationX = px * 0.32f; translationY = mix(px * 1.1f, px * 0.25f, e); rotationZ = -18f
                 }
-                p < 0.25f -> { translationY = -easeIn(seg(p, 0.08f, 0.25f)) * px * 2.4f }
-                p < 0.42f -> {
-                    val e = easeOutCubic(seg(p, 0.25f, 0.42f))
-                    translationX = holdX
-                    translationY = mix(holdY - px * 1.8f, holdY, e)
-                }
-                p < 0.72f -> {
-                    translationX = holdX
-                    translationY = holdY + sin(seg(p, 0.42f, 0.72f) * PI_F * 4f) * px * 0.04f
-                }
-                p < 0.88f -> {
-                    val e = easeOutCubic(seg(p, 0.72f, 0.88f))
-                    translationX = mix(holdX, 0f, e)
-                    translationY = mix(holdY, 0f, e) - sin(e * PI_F) * px * 0.8f
-                }
+                p < 0.72f -> { translationX = px * 0.32f; translationY = px * 0.25f; rotationZ = -18f + 4f * sin(p * PI_F * 8f) }
                 else -> {
-                    val k = sin(seg(p, 0.88f, 1f) * PI_F) * 0.15f
-                    scaleX = 1f + k; scaleY = 1f - k
+                    val e = easeOutCubic(seg(p, 0.72f, 0.92f))
+                    translationX = px * 0.32f * (1f - e); translationY = px * 0.25f * (1f - e); rotationZ = -18f * (1f - e)
                 }
             }
         }
-        Signature.SHIELD -> sc(1f + 0.08f * sin(seg(p, 0.05f, 0.35f) * PI_F))
-        Signature.SPELL -> { translationY = -sin(p * PI_F) * px * 0.12f }
-        // Espadachim: avança para cortar o pergaminho e volta
-        Signature.SLASH -> {
-            val reachX = content.x * 0.55f
-            translationX = when {
-                p < 0.5f -> 0f
-                p < 0.6f -> reachX * easeOutCubic(seg(p, 0.5f, 0.6f))
-                p < 0.68f -> reachX
-                else -> reachX * (1f - easeOutCubic(seg(p, 0.68f, 0.84f)))
-            }
-        }
-        // Caçador: some na fumaça e ressurge das sombras
-        Signature.SHADOW -> {
-            transformOrigin = TransformOrigin(0.5f, 1f)
-            when {
-                p < 0.3f -> Unit
-                p < 0.42f -> { alpha = 1f - seg(p, 0.3f, 0.42f) }
-                p < 0.66f -> { alpha = 0f }
-                p < 0.85f -> {
-                    val e = easeOutCubic(seg(p, 0.66f, 0.85f))
-                    alpha = e; translationY = (1f - e) * px * 0.5f; scaleY = 0.6f + 0.4f * e
-                }
-                else -> Unit
-            }
-        }
-        // Lutador: concentra energia, avança e soca o ícone
-        Signature.POWER -> {
-            val hitX = icon.x - px * 0.78f
-            val hitY = icon.y * 0.9f
-            when {
-                p < 0.25f -> { translationX = sin(p * PI_F * 30f) * px * 0.03f }
-                p < 0.36f -> {
-                    val e = easeIn(seg(p, 0.25f, 0.36f))
-                    translationX = hitX * e; translationY = hitY * e
-                }
-                p < 0.48f -> { translationX = hitX; translationY = hitY }
-                p < 0.68f -> {
-                    val e = easeOutCubic(seg(p, 0.48f, 0.68f))
-                    translationX = hitX * (1f - e); translationY = hitY * (1f - e)
-                }
-                else -> Unit
-            }
-        }
-        // Mercenário: tranco de cada tiro
-        Signature.CARTWHEEL -> {
-            if (p in 0.14f..0.66f) translationX = -(1f - shotPhase(p)).coerceIn(0f, 1f) * px * 0.04f
-        }
-        // Vigilante: inclina a cabeça observando
-        Signature.SHADES -> { rotationZ = 6f * window(p, 0.1f, 0.2f, 0.85f, 0.95f) }
     }
 }
 
@@ -360,174 +328,139 @@ private fun GraphicsLayerScope.applyCustomReaction(r: Reaction, p: Float, px: Fl
 }
 
 // ------------------------------------------------------------------
-// Pose (braços, objetos, expressão) em cada quadro
+// Pose (braços, expressão) em cada quadro
 // ------------------------------------------------------------------
 
-private fun poseFor(def: CharacterDef, kind: AnimKind, p: Float, eyeOpen: Float): Face {
-    val base = Face(open = eyeOpen)
+private fun poseFor(move: AvatarMove, kind: AnimKind, p: Float, eyeOpen: Float): Pose {
+    val base = Pose(open = eyeOpen)
     if (p >= 1f) return base
     return when (kind) {
-        AnimKind.TAP -> base.copy(armR = 18f + 130f * sin(p * PI_F))
+        AnimKind.TAP -> base.copy(armR = 12f + 140f * sin(p * PI_F), happy = sin(p * PI_F))
         AnimKind.SURPRISED -> {
-            val w = window(p, 0f, 0.12f, 0.8f, 1f)
-            base.copy(open = 1f, eyeScale = 1f + 0.5f * w, armL = 18f + 130f * w, armR = 18f + 130f * w)
+            val w = window(p, 0f, 0.1f, 0.8f, 1f)
+            base.copy(open = 1f, eyeScale = 1f + 0.35f * w, surprised = w, armL = 12f + 120f * w, armR = 12f + 120f * w)
         }
         AnimKind.ANGRY -> {
             val w = 1f - smooth(0.85f, 1f, p)
-            val shake = sin(p * PI_F * 16f) * 15f * w
-            base.copy(angry = w, armL = 18f + (40f + shake) * w, armR = 18f + (40f - shake) * w)
+            val shake = sin(p * PI_F * 16f) * 12f * w
+            base.copy(angry = w, armL = 12f + (35f + shake) * w, armR = 12f + (35f - shake) * w)
         }
         AnimKind.GROUP -> {
             val w = sin(p * PI_F)
-            base.copy(armL = 18f + 140f * w, armR = 18f + 140f * w)
+            base.copy(happy = w, armL = 12f + 140f * w, armR = 12f + (140f + 20f * sin(p * PI_F * 6f)) * w)
         }
-        AnimKind.SIGNATURE -> signaturePose(def.signature, base, p)
+        AnimKind.SIGNATURE -> movePose(move, base, p)
     }
 }
 
-private fun signaturePose(sig: Signature, b: Face, p: Float): Face = when (sig) {
-    Signature.SMOKE -> {
-        val arm = when {
-            p < 0.12f -> mix(18f, 165f, seg(p, 0f, 0.12f))
-            p < 0.2f -> mix(165f, 75f, seg(p, 0.12f, 0.2f))
-            else -> mix(75f, 18f, seg(p, 0.2f, 0.4f))
-        }
-        b.copy(armR = arm, prop = if (p < 0.16f) Prop.SHURIKEN else Prop.NONE, angry = 0.3f * window(p, 0f, 0.05f, 0.3f, 0.4f))
+private fun movePose(move: AvatarMove, b: Pose, p: Float): Pose = when (move) {
+    AvatarMove.WAVE -> {
+        val w = window(p, 0.05f, 0.15f, 0.8f, 0.95f)
+        b.copy(armR = 12f + (138f + 22f * sin(p * PI_F * 7f)) * w, happy = w, look = 0.2f * w)
     }
-    Signature.FLY -> {
-        val w = window(p, 0.04f, 0.1f, 0.86f, 0.92f)
-        b.copy(armL = 18f + 147f * w, armR = 18f + 147f * w, look = 0.5f * w)
+    AvatarMove.JUMP -> {
+        val w = window(p, 0f, 0.08f, 0.8f, 0.95f)
+        b.copy(armL = 12f + 150f * w, armR = 12f + 150f * w, happy = w)
     }
-    Signature.SHIELD -> {
-        val w = window(p, 0.04f, 0.14f, 0.85f, 0.95f)
-        b.copy(armR = 18f + 132f * w, eyeScale = 1f + 0.1f * w)
+    AvatarMove.DANCE -> {
+        val w = window(p, 0f, 0.08f, 0.85f, 1f)
+        val s = sin(p * PI_F * 6f)
+        b.copy(armL = 12f + (90f + 60f * s) * w, armR = 12f + (90f - 60f * s) * w, happy = w, wink = p in 0.86f..0.98f)
     }
-    Signature.SPELL -> {
-        val w = window(p, 0.04f, 0.12f, 0.6f, 0.75f)
-        b.copy(armR = 18f + (120f + 25f * sin(p * PI_F * 8f)) * w, look = 0.6f * w, prop = Prop.WAND)
+    AvatarMove.THUMBS_UP -> {
+        val w = window(p, 0.05f, 0.15f, 0.82f, 0.95f)
+        b.copy(armR = 12f + 88f * w, thumb = w > 0.6f, wink = p in 0.3f..0.75f, happy = w)
     }
-    Signature.SLASH -> {
-        val throwArm = 102f * window(p, 0f, 0.06f, 0.12f, 0.25f)
-        val sword = when {
-            p < 0.46f -> 0f
-            p < 0.56f -> 152f * seg(p, 0.46f, 0.56f)
-            p < 0.64f -> mix(152f, 55f, seg(p, 0.56f, 0.64f))
-            else -> 55f * (1f - seg(p, 0.72f, 0.88f))
-        }
-        val prop = when {
-            p < 0.08f -> Prop.SCROLL
-            p in 0.46f..0.86f -> Prop.SWORD
-            else -> Prop.NONE
-        }
-        b.copy(armR = 18f + throwArm + sword, prop = prop, angry = 0.5f * window(p, 0.46f, 0.52f, 0.7f, 0.8f))
-    }
-    Signature.SHADOW -> {
-        val throwArm = 112f * window(p, 0f, 0.06f, 0.12f, 0.25f)
-        b.copy(armR = 18f + throwArm, prop = if (p < 0.08f) Prop.BOMB else Prop.NONE, glow = window(p, 0.66f, 0.75f, 0.85f, 1f))
-    }
-    Signature.POWER -> {
-        val charge = window(p, 0f, 0.06f, 0.3f, 0.36f)
-        val punch = window(p, 0.34f, 0.38f, 0.48f, 0.56f)
+    AvatarMove.PHONE -> {
+        val w = window(p, 0.05f, 0.15f, 0.82f, 0.95f)
+        val lookPhone = window(p, 0.15f, 0.22f, 0.5f, 0.58f)
         b.copy(
-            armL = 18f + 42f * charge + 40f * punch,
-            armR = 18f + 42f * charge + 72f * punch,
-            reach = 1f + 0.75f * punch,
-            angry = 0.7f * window(p, 0f, 0.05f, 0.55f, 0.65f)
+            armR = 12f + 128f * w, phone = w > 0.5f,
+            look = 0.8f * lookPhone, lookUp = 0.5f * lookPhone,
+            surprised = window(p, 0.24f, 0.28f, 0.36f, 0.42f),
+            happy = window(p, 0.55f, 0.62f, 0.85f, 0.95f)
         )
     }
-    Signature.CARTWHEEL -> {
-        val w = window(p, 0.04f, 0.1f, 0.72f, 0.8f)
-        val recoil = if (p in 0.14f..0.66f) (1f - shotPhase(p)).coerceIn(0f, 1f) * 14f else 0f
-        b.copy(
-            armL = mix(18f, -78f + recoil, w),
-            armR = mix(18f, 82f - recoil, w),
-            prop = if (w > 0.3f) Prop.GUNS else Prop.NONE,
-            wink = p in 0.86f..0.98f
-        )
+    AvatarMove.HEARTS -> {
+        val w = window(p, 0.05f, 0.12f, 0.45f, 0.55f)
+        b.copy(armL = 12f - 42f * w, armR = 12f - 42f * w, heartHands = w > 0.6f, happy = window(p, 0.05f, 0.12f, 0.85f, 0.95f))
     }
-    Signature.SHADES -> {
-        val w = window(p, 0.08f, 0.2f, 0.85f, 0.95f)
-        b.copy(crossed = p in 0.04f..0.96f, look = w, shadesY = 0.1f * w, browUp = w > 0.5f)
+    AvatarMove.SPIN -> {
+        val w = window(p, 0.03f, 0.1f, 0.65f, 0.8f)
+        b.copy(armL = 12f + 78f * w, armR = 12f + 78f * w, happy = window(p, 0.05f, 0.1f, 0.85f, 0.95f))
+    }
+    AvatarMove.PEEK -> {
+        val w = window(p, 0.3f, 0.4f, 0.72f, 0.85f)
+        b.copy(look = -0.9f * w, armL = 12f + 100f * w, happy = w * 0.8f, wink = p in 0.6f..0.7f)
     }
 }
 
 // ------------------------------------------------------------------
-// Efeitos em volta do personagem
+// Efeitos em volta do avatar
 // ------------------------------------------------------------------
 
-/** Mensagem de grupo: dois clones saem do círculo para os lados e voltam. */
-private fun DrawScope.drawClones(def: CharacterDef, face: Face, p: Float) {
+/** Mensagem de grupo: dois "amigos" (clones) saem do círculo para os lados e voltam acenando. */
+private fun DrawScope.drawClones(cfg: AvatarConfig, pose: Pose, p: Float) {
     val spread = sin(p * PI_F)
     for (side in listOf(-1f, 1f)) {
-        translate(left = side * spread * size.width * 0.95f, top = spread * size.height * 0.04f) {
-            withAlpha(0.55f * spread) { drawCharacter(def, face) }
+        translate(left = side * spread * size.width * 0.85f, top = spread * size.height * 0.03f) {
+            withAlpha(0.6f * spread) { drawAvatar(cfg, pose.copy(look = -side * 0.6f)) }
         }
     }
 }
 
-private fun DrawScope.avatarEffects(def: CharacterDef, kind: AnimKind, p: Float, behind: Boolean, custom: Boolean) {
+private fun DrawScope.avatarEffects(kind: AnimKind, p: Float) {
     if (p >= 1f) return
-    val dim = size.minDimension
-    val c = center
-    if (!behind) {
-        when (kind) {
-            AnimKind.SURPRISED -> {
-                val s = easeOutBack(seg(p, 0f, 0.2f)) * (1f - smooth(0.85f, 1f, p))
-                if (s > 0f) {
-                    val x = 1.02f
-                    val y = -0.02f
-                    rrect(Dark, x - 0.07f, y - 0.3f * s, 0.14f, 0.3f * s, 0.07f)
-                    rrect(Color(0xFFFFEB3B), x - 0.045f, y - 0.28f * s, 0.09f, 0.24f * s, 0.045f)
-                    circle(Color(0xFFFFEB3B), x, y + 0.07f * s, 0.05f * s)
-                }
+    when (kind) {
+        AnimKind.SURPRISED -> {
+            val s = easeOutBack(seg(p, 0f, 0.2f)) * (1f - smooth(0.85f, 1f, p))
+            if (s > 0f) {
+                val x = size.width * 0.95f
+                val y = size.height * 0.02f
+                val w = size.minDimension
+                drawRoundRect(
+                    Color(0xFF1B1416), topLeft = Offset(x - w * 0.065f, y - w * 0.28f * s),
+                    size = androidx.compose.ui.geometry.Size(w * 0.13f, w * 0.28f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.065f)
+                )
+                drawRoundRect(
+                    Color(0xFFFFEB3B), topLeft = Offset(x - w * 0.04f, y - w * 0.26f * s),
+                    size = androidx.compose.ui.geometry.Size(w * 0.08f, w * 0.22f * s),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.04f)
+                )
+                drawCircle(Color(0xFFFFEB3B), radius = w * 0.045f * s, center = Offset(x, y + w * 0.07f * s))
             }
-            AnimKind.ANGRY -> {
-                val s = (0.9f + 0.15f * sin(p * PI_F * 8f)) * (1f - smooth(0.85f, 1f, p)) * smooth(0f, 0.1f, p)
-                val ax = 0.92f
-                val ay = 0.04f
-                val r = 0.07f * s
-                val red = Color(0xFFFF1744)
-                arcLine(red, ax - r, ay - r, r * 2f, r * 2f, 0f, 90f, 0.035f)
-                arcLine(red, ax + r, ay - r, r * 2f, r * 2f, 90f, 90f, 0.035f)
-                arcLine(red, ax + r, ay + r, r * 2f, r * 2f, 180f, 90f, 0.035f)
-                arcLine(red, ax - r, ay + r, r * 2f, r * 2f, 270f, 90f, 0.035f)
-                for (k in 0 until 2) {
-                    val t = ((p * 2f + k * 0.5f) % 1f)
-                    circle(Color(0xFFBDBDBD), 0.38f + k * 0.24f, 0.06f - t * 0.4f, 0.035f + 0.05f * t, alpha = 0.6f * (1f - t))
-                }
-            }
-            AnimKind.SIGNATURE -> if (!custom && def.signature == Signature.SHADES) {
-                // "..." do vigilante observando
-                val w = window(p, 0.3f, 0.38f, 0.8f, 0.88f)
-                for (k in 0 until 3) {
-                    val on = smooth(0.3f + k * 0.08f, 0.36f + k * 0.08f, p)
-                    circle(White, 0.82f + k * 0.12f, -0.02f, 0.03f, alpha = w * on)
-                }
-            }
-            else -> Unit
         }
-        return
-    }
-    if (custom || kind != AnimKind.SIGNATURE) return
-    when (def.signature) {
-        Signature.POWER -> {
-            val k = window(p, 0f, 0.08f, 0.3f, 0.4f)
-            val aura = Color(0xFFB3E5FC)
-            drawCircle(aura, radius = dim * (0.55f + 0.05f * sin(p * PI_F * 20f)), center = c, alpha = 0.3f * k)
-            for (i in 0 until 10) {
-                val ang = i * PI_F / 5f + p * PI_F * 4f
-                val rr = dim * (0.42f + 0.08f * sin(p * PI_F * 12f + i))
+        AnimKind.ANGRY -> {
+            val s = (0.9f + 0.15f * sin(p * PI_F * 8f)) * (1f - smooth(0.85f, 1f, p)) * smooth(0f, 0.1f, p)
+            val w = size.minDimension
+            val c = Offset(size.width * 0.86f, size.height * 0.06f)
+            val r = w * 0.065f * s
+            val red = Color(0xFFFF1744)
+            val st = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.032f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            for ((dx, dy, start) in listOf(Triple(-1f, -1f, 0f), Triple(1f, -1f, 90f), Triple(1f, 1f, 180f), Triple(-1f, 1f, 270f))) {
+                drawArc(
+                    red, startAngle = start, sweepAngle = 90f, useCenter = false,
+                    topLeft = Offset(c.x + dx * r - r, c.y + dy * r - r), size = androidx.compose.ui.geometry.Size(r * 2f, r * 2f), style = st
+                )
+            }
+            for (k in 0 until 2) {
+                val t = ((p * 2f + k * 0.5f) % 1f)
                 drawCircle(
-                    aura, radius = dim * (0.12f + 0.05f * sin(p * PI_F * 16f + i * 2f)),
-                    center = Offset(c.x + cos(ang) * rr, c.y + sin(ang) * rr), alpha = 0.5f * k
+                    Color(0xFFBDBDBD), radius = w * (0.03f + 0.045f * t),
+                    center = Offset(size.width * (0.38f + k * 0.24f), size.height * (0.02f - t * 0.35f)), alpha = 0.6f * (1f - t)
                 )
             }
         }
-        Signature.SHADOW -> {
-            val s = window(p, 0.35f, 0.45f, 0.75f, 0.88f)
-            oval(Color(0xFF120A2A), 0.5f, 0.96f, 1.0f * s, 0.2f * s, alpha = 0.9f)
-            oval(def.secondary, 0.5f, 0.96f, 1.04f * s, 0.22f * s, alpha = 0.35f * s)
-        }
         else -> Unit
+    }
+}
+
+/** Miniatura estática do avatar (usada nas opções do editor). */
+@Composable
+fun AvatarThumb(cfg: AvatarConfig, size: Dp, modifier: Modifier = Modifier, focus: AvatarFocus = AvatarFocus.FULL) {
+    Canvas(modifier.size(size)) {
+        val draw: DrawScope.() -> Unit = { drawAvatar(cfg, Pose()) }
+        if (focus == AvatarFocus.HEAD) scale(1.75f, pt(0.5f, 0.1f)) { draw() } else draw()
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -71,7 +72,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.seupacote.dynamicisland.characters.CUSTOM_CHARACTER_ID
 import com.seupacote.dynamicisland.characters.CharacterAvatar
 import com.seupacote.dynamicisland.characters.Characters
 import com.seupacote.dynamicisland.characters.InteractionGeometry
@@ -192,8 +192,8 @@ private fun IslandSurface(
     val shape = RoundedCornerShape(corner)
 
     val density = LocalDensity.current
-    val isCustom = settings.characterId == CUSTOM_CHARACTER_ID && settings.customCharacterPath != null
-    val def = Characters.byId(settings.characterId)
+    val isCustom = Characters.isCustom(settings)
+    val move = if (isCustom) null else settings.avatar.move
     val anim = rememberAvatarAnim(
         tick = tick,
         kind = reaction.kind,
@@ -205,6 +205,11 @@ private fun IslandSurface(
     val avatarSize by animateDpAsState(slot.size, bouncy, label = "avSize")
     val avatarX by animateDpAsState(slot.x, bouncy, label = "avX")
     val avatarY by animateDpAsState(slot.y, bouncy, label = "avY")
+    // No círculo mostra o rosto em close; na pílula e no card, do busto para cima
+    val headZoom by animateFloatAsState(
+        targetValue = if (mode == IslandMode.COLLAPSED) 1f else 0.6f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "zoom"
+    )
 
     // Brilho da borda que pulsa quando chega notificação
     val glow = remember { Animatable(0f) }
@@ -245,7 +250,7 @@ private fun IslandSurface(
     }
     val fx: () -> NotifFx = {
         notificationFx(
-            if (isCustom) null else def.signature, anim.kind, anim.progress.value,
+            move, anim.kind, anim.progress.value,
             density.density, with(density) { avatarSize.toPx() }
         )
     }
@@ -326,6 +331,7 @@ private fun IslandSurface(
             reactionTick = tick,
             kind = reaction.kind,
             anim = anim,
+            headZoom = { headZoom },
             targets = {
                 geometry()?.let { g -> InteractionTargets(g.icon - g.avatarCenter, g.content.center - g.avatarCenter) }
             },
@@ -334,7 +340,7 @@ private fun IslandSurface(
 
         // Efeitos que vão até a notificação (shuriken, portal, pergaminho, tiros...)
         InteractionLayer(
-            def = if (isCustom) null else def,
+            move = move,
             anim = anim,
             geometry = geometry,
             modifier = Modifier.matchParentSize(),
@@ -410,8 +416,7 @@ private fun Expanded(
     fx: () -> NotifFx,
 ) {
     val context = LocalContext.current
-    val characterName = if (settings.characterId == CUSTOM_CHARACTER_ID) settings.customCharacterName
-    else Characters.byId(settings.characterId).name
+    val characterName = Characters.nameOf(settings)
     val time = remember(n?.postedAt) {
         n?.postedAt?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }
     }
