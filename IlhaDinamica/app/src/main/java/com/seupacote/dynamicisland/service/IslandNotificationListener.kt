@@ -18,14 +18,17 @@ class IslandNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        MediaWatcher.start(this)
     }
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
+        MediaWatcher.stop()
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        MediaWatcher.stop()
         super.onDestroy()
     }
 

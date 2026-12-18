@@ -64,11 +64,22 @@ private fun priorityColor(p: TaskPriority) = when (p) {
     TaskPriority.HIGH -> Color(0xFFFF5252)
 }
 
+/** Escolhe um horário (ou limpa) com o relógio do Android. */
+fun pickTime(context: android.content.Context, initial: Int?, onPick: (Int) -> Unit) {
+    val m = initial ?: (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) * 60 + 60)
+    android.app.TimePickerDialog(context, { _, h, min -> onPick(h * 60 + min) }, (m / 60) % 24, m % 60, true).show()
+}
+
+fun formatTime(minutes: Int) = "%02d:%02d".format(minutes / 60, minutes % 60)
+
 @Composable
-fun TasksScreen() {
+fun TasksScreen(showHeader: Boolean = true) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val tasks by Graph.tasks.tasks.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
     var priority by rememberSaveable { mutableStateOf(TaskPriority.NORMAL) }
+    var time by rememberSaveable { mutableStateOf<Int?>(null) }
+    var daily by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf(TaskFilter.PENDING) }
     var editing by remember { mutableStateOf<TaskItem?>(null) }
 
@@ -83,17 +94,21 @@ fun TasksScreen() {
         .sortedWith(compareBy<TaskItem> { it.done }.thenByDescending { it.priority.ordinal }.thenByDescending { it.createdAt })
 
     fun add() {
-        Graph.tasks.add(input, priority)
+        Graph.tasks.add(input, priority, timeMinutes = time, daily = daily)
         input = ""
+        time = null
+        daily = false
         IslandStateManager.poke()
     }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        item {
-            ScreenHeader(
-                "Tarefas",
-                "${tasks.count { !it.done }} pendente(s) • aparecem também na ilha expandida"
-            )
+        if (showHeader) {
+            item {
+                ScreenHeader(
+                    "Tarefas",
+                    "${tasks.count { !it.done }} pendente(s) • aparecem também na ilha expandida"
+                )
+            }
         }
 
         item {
@@ -116,6 +131,15 @@ fun TasksScreen() {
                 }
                 Spacer(Modifier.height(10.dp))
                 PriorityPicker(priority) { priority = it }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = time != null,
+                        onClick = { if (time != null) time = null else pickTime(ctx, null) { time = it } },
+                        label = { Text(time?.let { "Lembrar às ${formatTime(it)}" } ?: "Horário") }
+                    )
+                    FilterChip(selected = daily, onClick = { daily = !daily }, label = { Text("Todo dia") })
+                }
             }
         }
 
@@ -203,8 +227,13 @@ private fun TaskRow(
                     textDecoration = if (task.done) TextDecoration.LineThrough else null,
                     color = if (task.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                 )
-                if (task.notes.isNotBlank()) {
-                    Text(task.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                val meta = listOfNotNull(
+                    task.timeMinutes?.let { "⏰ ${formatTime(it)}" },
+                    if (task.daily) "🔁 todo dia" else null,
+                    task.notes.takeIf { it.isNotBlank() }
+                ).joinToString(" • ")
+                if (meta.isNotBlank()) {
+                    Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                 }
             }
             IconButton(onClick = onEdit) { Icon(Icons.Rounded.Edit, "Editar") }
@@ -218,6 +247,9 @@ private fun EditTaskDialog(task: TaskItem, onDismiss: () -> Unit, onSave: (TaskI
     var title by remember { mutableStateOf(task.title) }
     var notes by remember { mutableStateOf(task.notes) }
     var priority by remember { mutableStateOf(task.priority) }
+    var time by remember { mutableStateOf(task.timeMinutes) }
+    var daily by remember { mutableStateOf(task.daily) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Editar tarefa") },
@@ -228,12 +260,21 @@ private fun EditTaskDialog(task: TaskItem, onDismiss: () -> Unit, onSave: (TaskI
                 OutlinedTextField(notes, { notes = it }, label = { Text("Anotações") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
                 PriorityPicker(priority) { priority = it }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = time != null,
+                        onClick = { if (time != null) time = null else pickTime(ctx, null) { time = it } },
+                        label = { Text(time?.let { "Às ${formatTime(it)}" } ?: "Horário") }
+                    )
+                    FilterChip(selected = daily, onClick = { daily = !daily }, label = { Text("Todo dia") })
+                }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = title.isNotBlank(),
-                onClick = { onSave(task.copy(title = title.trim(), notes = notes.trim(), priority = priority)) }
+                onClick = { onSave(task.copy(title = title.trim(), notes = notes.trim(), priority = priority, timeMinutes = time, daily = daily)) }
             ) { Text("Salvar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }

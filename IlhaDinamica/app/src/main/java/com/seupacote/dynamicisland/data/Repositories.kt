@@ -100,9 +100,39 @@ class TaskRepository(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    fun add(title: String, priority: TaskPriority = TaskPriority.NORMAL, notes: String = "") {
+    fun add(
+        title: String,
+        priority: TaskPriority = TaskPriority.NORMAL,
+        notes: String = "",
+        timeMinutes: Int? = null,
+        daily: Boolean = false,
+    ) {
         if (title.isBlank()) return
-        mutate { listOf(TaskItem(id = System.nanoTime(), title = title.trim(), notes = notes.trim(), priority = priority)) + it }
+        mutate {
+            listOf(
+                TaskItem(
+                    id = System.nanoTime(), title = title.trim(), notes = notes.trim(),
+                    priority = priority, timeMinutes = timeMinutes, daily = daily
+                )
+            ) + it
+        }
+    }
+
+    private val dayKey = stringPreferencesKey("tasks_day")
+
+    /** Tarefas diárias voltam a ficar pendentes quando o dia vira. */
+    fun resetDailyIfNeeded() {
+        val today = java.time.LocalDate.now().toString()
+        scope.launch {
+            store.edit { prefs ->
+                if (prefs[dayKey] == today) return@edit
+                prefs[dayKey] = today
+                val current = prefs[key]?.let {
+                    runCatching { AppJson.decodeFromString<List<TaskItem>>(it) }.getOrNull()
+                } ?: return@edit
+                prefs[key] = AppJson.encodeToString(current.map { if (it.daily) it.copy(done = false) else it })
+            }
+        }
     }
 
     fun toggle(id: Long) = mutate { list -> list.map { if (it.id == id) it.copy(done = !it.done) else it } }

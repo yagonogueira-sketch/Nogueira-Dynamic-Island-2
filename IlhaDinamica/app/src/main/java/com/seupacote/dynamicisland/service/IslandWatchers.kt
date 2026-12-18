@@ -1,0 +1,240 @@
+package com.seupacote.dynamicisland.service
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import com.seupacote.dynamicisland.data.CalEvent
+import com.seupacote.dynamicisland.data.CalendarRepository
+import com.seupacote.dynamicisland.data.CalendarState
+import com.seupacote.dynamicisland.data.FocusMode
+import com.seupacote.dynamicisland.data.FocusTimer
+import com.seupacote.dynamicisland.data.Graph
+import com.seupacote.dynamicisland.data.IslandNotification
+import com.seupacote.dynamicisland.data.IslandStateManager
+import com.seupacote.dynamicisland.data.MotionState
+import com.seupacote.dynamicisland.data.NotifKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Tudo que roda em segundo plano enquanto a ilha está ativa:
+ *  - Agenda: avisa X minutos antes de cada evento e quando começa; resumo do dia ao desbloquear
+ *  - Tarefas com horário: avisa na hora
+ *  - Bem-estar: celular parado há muito tempo → andar um pouco e beber água
+ *  - Foco: avisa quando o cronômetro termina e começa a pausa
+ */
+class IslandWatchers(private val context: Context) : SensorEventListener {
+
+    private var job: Job? = null
+    private val alerted = HashSet<String>()
+    private val prefs = context.getSharedPreferences("watchers", Context.MODE_PRIVATE)
+    private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+    private val sensors = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private var stepSensorOn = false
+    private var stepBaseline = -1f
+    private var lastWellbeingAt = System.currentTimeMillis()
+
+    fun start(scope: CoroutineScope) {
+        if (job != null) return
+        startStepCounter()
+        job = scope.launch {
+            var tick = 0
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                checkFocus()
+                if (tick % 20 == 0) checkCalendar(now)
+                if (tick % 30 == 5) checkWellbeing(now)
+                if (tick % 60 == 10) {
+                    Graph.tasks.resetDailyIfNeeded()
+                    if (alerted.size > 500) alerted.clear()
+                }
+                tick++
+                delay(1_000L)
+            }
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+        if (stepSensorOn) sensors.unregisterListener(this)
+        stepSensorOn = false
+    }
+
+    // ---------------- Foco ----------------
+
+    private fun checkFocus() {
+        when (FocusTimer.checkFinished()) {
+            FocusMode.FOCUS -> {
+                val pause = Graph.settings.state.value.breakMinutes
+                post("focus:${System.currentTimeMillis()}", "Foco concluído! 🎉", "Pausa de $pause min começando agora", NotifKind.FOCUS, "Foco")
+                FocusTimer.start(pause, FocusMode.BREAK)
+            }
+            FocusMode.BREAK -> post("focus:${System.currentTimeMillis()}", "Pausa terminou", "Bora voltar ao foco? Toque em Foco na ilha", NotifKind.FOCUS, "Foco")
+            else -> Unit
+        }
+    }
+
+    // ---------------- Agenda e tarefas ----------------
+
+    private fun startOfDay(): Long = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private suspend fun checkCalendar(now: Long) {
+        val s = Graph.settings.state.value
+        if (s.calendarEnabled && CalendarRepository.hasPermission(context)) {
+            val events = withContext(Dispatchers.IO) {
+                CalendarRepository.events(context, startOfDay(), now + 36 * 3_600_000L, s.calendarIds)
+            }
+            CalendarState.update(events)
+            val lead = s.calendarLeadMin * 60_000L
+            for (e in events) {
+                if (e.allDay) continue
+                val until = e.begin - now
+                if (until in 1..lead && alerted.add("${e.id}:${e.begin}:lead")) {
+                    val min = ((until + 59_999) / 60_000).toInt()
+                    postEvent(e, "Em $min min • ${timeFmt.format(Date(e.begin))}")
+                } else if (until in -90_000L..0L && alerted.add("${e.id}:${e.begin}:start")) {
+                    postEvent(e, "Começando agora")
+                }
+            }
+        } else {
+            CalendarState.update(emptyList())
+        }
+
+        // Tarefas com horário
+        val cal = Calendar.getInstance()
+        val minutesNow = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val today = java.time.LocalDate.now().toString()
+        for (t in Graph.tasks.tasks.value) {
+            val at = t.timeMinutes ?: continue
+            if (t.done) continue
+            if (minutesNow - at in 0..1 && alerted.add("task:${t.id}:$today")) {
+                post(
+                    "task:${t.id}:$today", t.title,
+                    "Tarefa${if (t.daily) " diária" else ""} • %02d:%02d".format(at / 60, at % 60),
+                    NotifKind.TASK, "Tarefas"
+                )
+            }
+        }
+    }
+
+    private fun postEvent(e: CalEvent, text: String) {
+        IslandStateManager.onNewNotification(
+            IslandNotification(
+                key = "cal:${e.id}:${e.begin}",
+                packageName = "calendar",
+                appName = e.calendarName.ifBlank { "Agenda" },
+                title = e.title,
+                text = text,
+                postedAt = System.currentTimeMillis(),
+                kind = NotifKind.CALENDAR,
+                eventId = e.id,
+                eventBegin = e.begin,
+                meetingUrl = e.meetingUrl,
+            )
+        )
+    }
+
+    private fun post(key: String, title: String, text: String, kind: NotifKind, appName: String) {
+        IslandStateManager.onNewNotification(
+            IslandNotification(
+                key = key, packageName = context.packageName, appName = appName,
+                title = title, text = text, postedAt = System.currentTimeMillis(), kind = kind,
+            )
+        )
+    }
+
+    /** Resumo do dia no primeiro desbloqueio da manhã. */
+    fun onUnlock() {
+        val s = Graph.settings.state.value
+        if (!s.dailySummary) return
+        val cal = Calendar.getInstance()
+        if (cal.get(Calendar.HOUR_OF_DAY) < 5) return
+        val today = java.time.LocalDate.now().toString()
+        if (prefs.getString("summary_day", null) == today) return
+        prefs.edit().putString("summary_day", today).apply()
+
+        val now = System.currentTimeMillis()
+        val endOfDay = startOfDay() + 24 * 3_600_000L
+        val events = CalendarState.upcoming.value.filter { it.begin in startOfDay() until endOfDay }
+        val pendingTasks = Graph.tasks.tasks.value.count { !it.done }
+        val next = events.firstOrNull { !it.allDay && it.begin > now }
+        val greeting = when (cal.get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Bom dia!"
+            in 12..17 -> "Boa tarde!"
+            else -> "Boa noite!"
+        }
+        val text = buildString {
+            append("Hoje: ${events.size} evento${if (events.size == 1) "" else "s"} e $pendingTasks tarefa${if (pendingTasks == 1) "" else "s"}")
+            if (next != null) append(" • Próximo: ${next.title} às ${timeFmt.format(Date(next.begin))}")
+        }
+        // espera a animação de desbloqueio terminar
+        Graph.appScope.launch {
+            delay(2_200L)
+            post("summary:$today", greeting, text, NotifKind.CALENDAR, "Seu dia")
+        }
+    }
+
+    // ---------------- Bem-estar ----------------
+
+    private fun startStepCounter() {
+        if (Build.VERSION.SDK_INT >= 29 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val step = sensors.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) ?: return
+        stepSensorOn = sensors.registerListener(this, step, SensorManager.SENSOR_DELAY_NORMAL)
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val steps = event.values[0]
+        if (stepBaseline < 0f) {
+            stepBaseline = steps
+            return
+        }
+        // Andou de verdade (alguns passos seguidos)
+        if (steps - stepBaseline >= 15f) {
+            stepBaseline = steps
+            MotionState.moved()
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun checkWellbeing(now: Long) {
+        val s = Graph.settings.state.value
+        if (!s.wellbeingEnabled) return
+        if (IslandStateManager.isScreenLocked.value) return
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val quiet = if (s.quietStartHour > s.quietEndHour) {
+            hour >= s.quietStartHour || hour < s.quietEndHour
+        } else hour in s.quietStartHour until s.quietEndHour
+        if (quiet) return
+        // Não atrapalha reuniões em andamento
+        if (CalendarState.upcoming.value.any { !it.allDay && now in it.begin until it.end }) return
+
+        val limit = s.stillMinutes * 60_000L
+        if (now - MotionState.lastMoveAt < limit || now - lastWellbeingAt < limit) return
+        lastWellbeingAt = now
+        MotionState.moved()
+        val text = if (s.waterReminder) "Levante, ande um pouco e beba um copo de água 💧" else "Levante e ande um pouquinho 🚶"
+        post("wellbeing:$now", "Você está parado há ${s.stillMinutes} min", text, NotifKind.WELLBEING, "Bem-estar")
+    }
+}

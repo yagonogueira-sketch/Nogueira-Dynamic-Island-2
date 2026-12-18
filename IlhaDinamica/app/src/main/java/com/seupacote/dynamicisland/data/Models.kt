@@ -5,7 +5,10 @@ import android.app.PendingIntent
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.serialization.Serializable
 
-/** Notificação já "traduzida" para a ilha. Não é serializada (vive só em memória). */
+/** De onde veio o aviso mostrado na ilha. */
+enum class NotifKind { MESSAGE, CALENDAR, TASK, WELLBEING, FOCUS, MUSIC }
+
+/** Aviso já "traduzido" para a ilha. Não é serializado (vive só em memória). */
 data class IslandNotification(
     val key: String,
     val packageName: String,
@@ -21,39 +24,38 @@ data class IslandNotification(
     val isGroup: Boolean = false,
     /** Nome mostrado na ilha: contato, ou "Remetente • Grupo". */
     val displayName: String = title,
+    val kind: NotifKind = NotifKind.MESSAGE,
+    /** Evento da agenda (para abrir no calendário). */
+    val eventId: Long? = null,
+    val eventBegin: Long? = null,
+    /** Link da reunião (Meet, Zoom, Teams), se houver. */
+    val meetingUrl: String? = null,
 )
 
-/** Tipo de animação do personagem. */
+/** Animações dos olhos. */
 enum class AnimKind {
-    SIGNATURE,  // animação característica (mensagem de contato / outras notificações)
-    GROUP,      // mensagem de grupo: clones saem do círculo e voltam
-    TAP,        // toque na ilha
-    SURPRISED,  // reação: surpreso
-    ANGRY,      // reação: bravo
+    MESSAGE,     // chegou mensagem: a íris gira rápido e volta a girar devagar
+    GROUP,       // mensagem de grupo
+    ALERT,       // evento da agenda: arregala e olha para o aviso
+    TAP,         // toque na ilha: piscadinha dupla
+    SURPRISED,   // surpreso
+    ANGRY,       // bravo (senha errada, chacoalhar, muitos toques)
+    HAPPY,       // olhos fechados sorrindo (senha certa)
+    WINK_RIGHT,  // pisca o olho direito (desbloqueou)
+    SLEEPY,      // sonolento (madrugada, bateria fraca)
+    DIZZY,       // tonto (chacoalhou o celular)
+    LOOK_AROUND, // olha para os lados (hora de se mexer)
 }
 
-data class AvatarEvent(val tick: Int = 0, val kind: AnimKind = AnimKind.SIGNATURE)
+data class AvatarEvent(val tick: Int = 0, val kind: AnimKind = AnimKind.MESSAGE)
 
 @Serializable
 enum class AppFilterMode(val label: String) { ALL("Todos os apps"), SELECTED("Só os que eu escolher") }
 
 enum class IslandMode {
-    COLLAPSED,          // Bolinha redonda com o personagem
-    NOTIFICATION_PEEK,  // Pílula com a mensagem rápida
-    EXPANDED            // Card completo: notificação, tarefas, IA
-}
-
-@Serializable
-enum class Reaction(val label: String) {
-    BOUNCE("Pulinho"),
-    SPIN("Giro"),
-    SHAKE("Tremidinha"),
-    PULSE("Pulsar"),
-    FLIP("Cambalhota"),
-    FLOAT("Flutuar"),
-    SQUASH("Gelatina"),
-    WOBBLE("Balançar"),
-    DESCEND("Descer na teia"),
+    COLLAPSED,          // Pílula com os olhos (e timer/música, se ativos)
+    NOTIFICATION_PEEK,  // Pílula com o aviso rápido
+    EXPANDED            // Card completo: aviso, música, foco, agenda
 }
 
 @Serializable
@@ -62,8 +64,41 @@ enum class IslandPosition(val label: String) { LEFT("Esquerda"), CENTER("Centro"
 @Serializable
 enum class AiProvider(val label: String) { GEMINI("Gemini"), CLAUDE("Claude") }
 
+/** Estilo da íris. Os que giram aceleram quando chega mensagem. */
 @Serializable
-enum class CustomCharacterType { IMAGE, LOTTIE }
+enum class EyeStyle(val label: String, val rotates: Boolean) {
+    ROBOT("Robô", false),
+    CLASSIC("Clássico", false),
+    CAT("Felino", false),
+    SPIRAL("Espiral", true),
+    PETALS("Pétalas", true),
+    GALAXY("Galáxia", true),
+    CRYSTAL("Cristal", true),
+    CUSTOM("Minha imagem", true),
+}
+
+@Serializable
+enum class EyeShape(val label: String) { ROUND("Redondo"), ALMOND("Amêndoa"), WIDE("Largo") }
+
+@Serializable
+data class EyeSettings(
+    val style: EyeStyle = EyeStyle.ROBOT,
+    val shape: EyeShape = EyeShape.ROUND,
+    val irisColor: Long = 0xFF4CF0B0,
+    val accentColor: Long = 0xFFE9FFF6,
+    /** true = fundo do olho escuro com íris brilhante; false = branco clássico. */
+    val darkSclera: Boolean = true,
+    val glow: Boolean = true,
+    /** Voltas por minuto do giro lento. */
+    val spinRpm: Int = 6,
+    val blink: Boolean = true,
+    /** Os olhos seguem a inclinação do celular. */
+    val followMotion: Boolean = true,
+    val customIrisPath: String? = null,
+)
+
+@Serializable
+enum class FocusPreset(val minutes: Int) { SHORT(15), POMODORO(25), DEEP(45), HOUR(60) }
 
 @Serializable
 data class IslandSettings(
@@ -72,21 +107,17 @@ data class IslandSettings(
     val hideWhenIdle: Boolean = false,
     val haptics: Boolean = true,
 
-    // Personagem
-    val characterId: String = "dragao_verde",
-    val customCharacterPath: String? = null,
-    val customCharacterType: CustomCharacterType? = null,
-    val customCharacterName: String = "Meu personagem",
-    val customReaction: Reaction = Reaction.BOUNCE,
-    val customPersona: String = "",
+    // Olhos
+    val eyes: EyeSettings = EyeSettings(),
 
-    // Aparência
+    // Aparência da ilha
     val islandColor: Long = 0xFF000000,
-    val accentColor: Long = 0xFF00E5FF,
+    val accentColor: Long = 0xFF4CF0B0,
     val textColor: Long = 0xFFFFFFFF,
-    val collapsedSizeDp: Int = 40,
-    val peekWidthDp: Int = 300,
-    val peekHeightDp: Int = 56,
+    /** Altura da pílula minimizada (a largura é ~2x, para caber os dois olhos). */
+    val collapsedSizeDp: Int = 34,
+    val peekWidthDp: Int = 310,
+    val peekHeightDp: Int = 58,
     val expandedWidthDp: Int = 360,
     val position: IslandPosition = IslandPosition.CENTER,
     val belowStatusBar: Boolean = true,
@@ -95,20 +126,43 @@ data class IslandSettings(
     val outlineGlow: Boolean = true,
 
     // Tempo
-    val peekDurationSec: Int = 4,
-    val expandedTimeoutSec: Int = 12,
+    val peekDurationSec: Int = 5,
+    val expandedTimeoutSec: Int = 15,
+
+    // Tela bloqueada
+    /** Mostra os olhos na tela bloqueada (sem nenhuma notificação). */
+    val lockScreenEyes: Boolean = true,
+    /** Reage à senha certa/errada (requer ativar o administrador do app). */
+    val passwordReactions: Boolean = true,
 
     // Notificações
-    val showOnLockScreen: Boolean = true,
-    val hideContentOnLock: Boolean = true,
     val ignoreOngoing: Boolean = true,
     val ignoreSilent: Boolean = false,
     val blockedApps: Set<String> = emptySet(),
+    val showMessageText: Boolean = false,
+    val appFilterMode: AppFilterMode = AppFilterMode.SELECTED,
+    val allowedApps: Set<String> = setOf("com.whatsapp", "com.whatsapp.w4b"),
+
+    // Agenda
+    val calendarEnabled: Boolean = true,
+    val calendarLeadMin: Int = 10,
+    /** Agendas escolhidas (vazio = todas as visíveis). */
+    val calendarIds: Set<Long> = emptySet(),
+    val dailySummary: Boolean = true,
     val showTasksInIsland: Boolean = true,
 
-    val showMessageText: Boolean = false,
-    val appFilterMode: AppFilterMode = AppFilterMode.ALL,
-    val allowedApps: Set<String> = emptySet(),
+    // Foco e bem-estar
+    val wellbeingEnabled: Boolean = true,
+    val stillMinutes: Int = 40,
+    val waterReminder: Boolean = true,
+    val quietStartHour: Int = 22,
+    val quietEndHour: Int = 7,
+    val focusMinutes: Int = 25,
+    val breakMinutes: Int = 5,
+
+    // Música
+    val musicEnabled: Boolean = true,
+    val musicAnyPlayer: Boolean = false,
 
     // Reações ao que você está fazendo
     val ambientReactions: Boolean = true,
@@ -120,7 +174,9 @@ data class IslandSettings(
     val geminiModel: String = "gemini-3.8-flash",
     val claudeKey: String = "",
     val claudeModel: String = "claude-sonnet-5-5",
-    val useCharacterPersona: Boolean = true,
+    val assistantName: String = "Ilha",
+    /** A IA responde em voz alta. */
+    val voiceReplies: Boolean = true,
 )
 
 @Serializable
@@ -134,6 +190,10 @@ data class TaskItem(
     val done: Boolean = false,
     val priority: TaskPriority = TaskPriority.NORMAL,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Horário do lembrete em minutos desde 00:00 (null = sem horário). */
+    val timeMinutes: Int? = null,
+    /** Tarefa diária: volta a ficar pendente todo dia. */
+    val daily: Boolean = false,
 )
 
 data class ChatMessage(val fromUser: Boolean, val text: String, val isError: Boolean = false)

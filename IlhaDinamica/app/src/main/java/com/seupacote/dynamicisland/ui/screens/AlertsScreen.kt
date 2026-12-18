@@ -104,7 +104,7 @@ fun AlertsScreen() {
     val shownApps = if (showAllApps || query.isNotBlank()) filtered else filtered.take(12)
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        item { ScreenHeader("Alertas", "Escolha o que aparece na ilha") }
+        item { ScreenHeader("Notificações", "Escolha de quais apps ver avisos na ilha") }
 
         item {
             SectionCard("Privacidade") {
@@ -113,16 +113,11 @@ fun AlertsScreen() {
                     "Desligado: a ilha mostra só o nome do contato e o ícone do app",
                     s.showMessageText
                 ) { v -> Graph.settings.update { it.copy(showMessageText = v) } }
-                SettingSwitch(
-                    "Aparecer na tela bloqueada",
-                    "Com a tela bloqueada a ilha fica escondida e só surge com uma notificação nova (requer o Modo tela bloqueada na aba Início).",
-                    s.showOnLockScreen
-                ) { v -> Graph.settings.update { it.copy(showOnLockScreen = v) } }
-                SettingSwitch(
-                    "Esconder o nome na tela bloqueada",
-                    "Mostra só o nome do app",
-                    s.hideContentOnLock
-                ) { v -> Graph.settings.update { it.copy(hideContentOnLock = v) } }
+                Text(
+                    "Na tela bloqueada a ilha nunca mostra notificações: só os olhos olhando para frente. Os avisos aparecem depois que você desbloquear.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

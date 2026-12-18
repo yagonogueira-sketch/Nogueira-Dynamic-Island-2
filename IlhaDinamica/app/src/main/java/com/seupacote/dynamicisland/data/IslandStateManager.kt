@@ -44,7 +44,7 @@ object IslandStateManager {
     private val _isScreenLocked = MutableStateFlow(false)
     val isScreenLocked: StateFlow<Boolean> = _isScreenLocked.asStateFlow()
 
-    /** Cada evento novo dispara uma animação do personagem (característica, grupo, surpreso, bravo...). */
+    /** Cada evento novo dispara uma animação dos olhos (mensagem, alerta, feliz, bravo...). */
     private val _reaction = MutableStateFlow(AvatarEvent())
     val reaction: StateFlow<AvatarEvent> = _reaction.asStateFlow()
 
@@ -52,7 +52,7 @@ object IslandStateManager {
     private var lastAmbientAt = 0L
     private var lastFloodAt = 0L
 
-    /** Dispara uma animação no personagem. */
+    /** Dispara uma animação nos olhos. */
     fun react(kind: AnimKind) {
         _reaction.value = AvatarEvent(_reaction.value.tick + 1, kind)
     }
@@ -69,6 +69,14 @@ object IslandStateManager {
         react(kind)
     }
 
+    /** Reação espontânea com atraso (ex.: depois da animação de desbloqueio). */
+    fun ambientLater(kind: AnimKind, delayMs: Long, cooldownMs: Long = 60_000L) {
+        scope.launch {
+            delay(delayMs)
+            ambient(kind, cooldownMs)
+        }
+    }
+
     /** true quando a ilha está sendo hospedada pelo serviço de Acessibilidade. */
     private val _accessibilityHost = MutableStateFlow(false)
     val accessibilityHost: StateFlow<Boolean> = _accessibilityHost.asStateFlow()
@@ -81,6 +89,13 @@ object IslandStateManager {
     // ---------- Notificações ----------
 
     fun onNewNotification(n: IslandNotification, alert: Boolean = true) {
+        // Na tela bloqueada não notifica nada: guarda em silêncio e mostra depois de desbloquear
+        if (_isScreenLocked.value) {
+            _active.update { list -> (listOf(n) + list.filterNot { it.key == n.key }).take(MAX_ACTIVE) }
+            _history.update { list -> (listOf(n) + list.filterNot { it.key == n.key && it.text == n.text }).take(MAX_HISTORY) }
+            _index.value = 0
+            return
+        }
         val existing = _active.value.firstOrNull { it.key == n.key }
         val sameContent = existing != null && existing.title == n.title && existing.text == n.text
 
@@ -99,8 +114,11 @@ object IslandStateManager {
         react(
             when {
                 flood -> AnimKind.ANGRY
+                n.kind == NotifKind.CALENDAR || n.kind == NotifKind.TASK -> AnimKind.ALERT
+                n.kind == NotifKind.WELLBEING -> AnimKind.LOOK_AROUND
+                n.kind == NotifKind.FOCUS -> AnimKind.HAPPY
                 n.isGroup -> AnimKind.GROUP
-                else -> AnimKind.SIGNATURE
+                else -> AnimKind.MESSAGE
             }
         )
         if (_mode.value != IslandMode.EXPANDED) {
@@ -171,8 +189,40 @@ object IslandStateManager {
     fun setScreenLocked(locked: Boolean) {
         if (_isScreenLocked.value == locked) return
         _isScreenLocked.value = locked
-        // Ao bloquear, a ilha some e só volta quando chegar notificação.
+        // Na tela bloqueada fica só a pílula com os olhos olhando para frente
         if (locked) collapse()
+    }
+
+    private var lastHappyAt = 0L
+
+    /** Senha certa: olhos fechados sorrindo. */
+    fun onPasswordSucceeded() {
+        lastHappyAt = System.currentTimeMillis()
+        react(AnimKind.HAPPY)
+    }
+
+    /** Senha errada: olhos bravos. */
+    fun onPasswordFailed() = react(AnimKind.ANGRY)
+
+    /** Desbloqueou: sorri (se ainda não sorriu) e depois pisca o olho direito. */
+    fun onUnlocked() {
+        scope.launch {
+            val now = System.currentTimeMillis()
+            if (now - lastHappyAt > 3_000L) {
+                react(AnimKind.HAPPY)
+                delay(1_000L)
+            } else {
+                delay((1_000L - (now - lastHappyAt)).coerceAtLeast(0L))
+            }
+            react(AnimKind.WINK_RIGHT)
+            // Avisos que chegaram enquanto estava bloqueado
+            val pending = _active.value.size
+            if (pending > 0) {
+                delay(800L)
+                _mode.value = IslandMode.NOTIFICATION_PEEK
+                scheduleCollapse(settings().peekDurationSec * 1000L)
+            }
+        }
     }
 
     fun setAccessibilityHost(active: Boolean) { _accessibilityHost.value = active }

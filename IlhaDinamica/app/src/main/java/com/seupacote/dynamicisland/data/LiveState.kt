@@ -1,0 +1,186 @@
+package com.seupacote.dynamicisland.data
+
+import android.media.session.MediaController
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+// ------------------------------------------------------------------
+// Música tocando agora (Spotify, YouTube, YouTube Music...)
+// ------------------------------------------------------------------
+
+data class MediaInfo(
+    val packageName: String,
+    val appName: String,
+    val title: String,
+    val artist: String,
+    val art: ImageBitmap?,
+    val playing: Boolean,
+    val durationMs: Long,
+    val positionMs: Long,
+    val positionAt: Long,
+    val speed: Float,
+) {
+    /** Posição estimada agora (a sessão só informa quando muda). */
+    fun currentPosition(now: Long = System.currentTimeMillis()): Long {
+        if (!playing) return positionMs
+        return (positionMs + ((now - positionAt) * speed).toLong()).coerceIn(0L, if (durationMs > 0) durationMs else Long.MAX_VALUE)
+    }
+}
+
+object MediaState {
+    private val _info = MutableStateFlow<MediaInfo?>(null)
+    val info: StateFlow<MediaInfo?> = _info.asStateFlow()
+
+    /** Controlador da sessão ativa (para play/pause/próxima). */
+    @Volatile
+    var controller: MediaController? = null
+
+    fun update(info: MediaInfo?) { _info.value = info }
+
+    fun playPause() {
+        val c = controller ?: return
+        runCatching { if (_info.value?.playing == true) c.transportControls.pause() else c.transportControls.play() }
+    }
+    fun next() { runCatching { controller?.transportControls?.skipToNext() } }
+    fun previous() { runCatching { controller?.transportControls?.skipToPrevious() } }
+}
+
+// ------------------------------------------------------------------
+// Cronômetro de foco
+// ------------------------------------------------------------------
+
+enum class FocusMode { FOCUS, BREAK, STOPWATCH }
+
+data class FocusState(
+    val running: Boolean = false,
+    val paused: Boolean = false,
+    val mode: FocusMode = FocusMode.FOCUS,
+    val totalMs: Long = 0L,
+    /** Momento em que termina (contagem regressiva). */
+    val endAt: Long = 0L,
+    /** Momento em que começou (cronômetro livre). */
+    val startAt: Long = 0L,
+    /** Tempo guardado ao pausar (restante ou decorrido). */
+    val heldMs: Long = 0L,
+) {
+    fun remainingMs(now: Long = System.currentTimeMillis()): Long = when {
+        !running -> 0L
+        mode == FocusMode.STOPWATCH -> 0L
+        paused -> heldMs
+        else -> (endAt - now).coerceAtLeast(0L)
+    }
+
+    fun elapsedMs(now: Long = System.currentTimeMillis()): Long = when {
+        !running -> 0L
+        mode == FocusMode.STOPWATCH -> if (paused) heldMs else now - startAt
+        else -> totalMs - remainingMs(now)
+    }
+
+    /** 0..1 do progresso (contagem regressiva). */
+    fun fraction(now: Long = System.currentTimeMillis()): Float =
+        if (totalMs <= 0L) 0f else (elapsedMs(now).toFloat() / totalMs).coerceIn(0f, 1f)
+
+    /** Texto mm:ss (ou h:mm:ss). */
+    fun label(now: Long = System.currentTimeMillis()): String {
+        val ms = if (mode == FocusMode.STOPWATCH) elapsedMs(now) else remainingMs(now)
+        val total = (ms + 999) / 1000
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    }
+}
+
+object FocusTimer {
+    private val _state = MutableStateFlow(FocusState())
+    val state: StateFlow<FocusState> = _state.asStateFlow()
+
+    fun start(minutes: Int, mode: FocusMode = FocusMode.FOCUS) {
+        val now = System.currentTimeMillis()
+        val total = minutes * 60_000L
+        _state.value = FocusState(running = true, mode = mode, totalMs = total, endAt = now + total, startAt = now)
+    }
+
+    fun startStopwatch() {
+        _state.value = FocusState(running = true, mode = FocusMode.STOPWATCH, startAt = System.currentTimeMillis())
+    }
+
+    fun pause() {
+        val s = _state.value
+        if (!s.running || s.paused) return
+        val now = System.currentTimeMillis()
+        _state.value = s.copy(paused = true, heldMs = if (s.mode == FocusMode.STOPWATCH) now - s.startAt else s.remainingMs(now))
+    }
+
+    fun resume() {
+        val s = _state.value
+        if (!s.running || !s.paused) return
+        val now = System.currentTimeMillis()
+        _state.value = if (s.mode == FocusMode.STOPWATCH) {
+            s.copy(paused = false, startAt = now - s.heldMs)
+        } else {
+            s.copy(paused = false, endAt = now + s.heldMs)
+        }
+    }
+
+    fun toggle() = if (_state.value.paused) resume() else pause()
+
+    fun stop() { _state.value = FocusState() }
+
+    /** Retorna o modo que acabou de terminar (ou null). Chamado a cada segundo. */
+    fun checkFinished(now: Long = System.currentTimeMillis()): FocusMode? {
+        val s = _state.value
+        if (!s.running || s.paused || s.mode == FocusMode.STOPWATCH) return null
+        if (now < s.endAt) return null
+        _state.value = FocusState()
+        return s.mode
+    }
+}
+
+// ------------------------------------------------------------------
+// Movimento do celular (para os olhos seguirem e para o bem-estar)
+// ------------------------------------------------------------------
+
+object MotionState {
+    /** Para onde os olhos olham (-1..1 em x e y), a partir da inclinação. */
+    private val _gaze = MutableStateFlow(Offset.Zero)
+    val gaze: StateFlow<Offset> = _gaze.asStateFlow()
+
+    /** Última vez que o celular (ou você) se mexeu de verdade. */
+    @Volatile
+    var lastMoveAt: Long = System.currentTimeMillis()
+
+    fun setGaze(o: Offset) {
+        val cur = _gaze.value
+        if (kotlin.math.abs(cur.x - o.x) > 0.03f || kotlin.math.abs(cur.y - o.y) > 0.03f) _gaze.value = o
+    }
+
+    fun moved(now: Long = System.currentTimeMillis()) { lastMoveAt = now }
+}
+
+// ------------------------------------------------------------------
+// Agenda (eventos de hoje / próximos), atualizada pelo CalendarWatcher
+// ------------------------------------------------------------------
+
+data class CalEvent(
+    val id: Long,
+    val title: String,
+    val begin: Long,
+    val end: Long,
+    val allDay: Boolean,
+    val calendarId: Long,
+    val calendarName: String,
+    val color: Int,
+    val location: String,
+    val meetingUrl: String?,
+)
+
+object CalendarState {
+    private val _upcoming = MutableStateFlow<List<CalEvent>>(emptyList())
+    val upcoming: StateFlow<List<CalEvent>> = _upcoming.asStateFlow()
+
+    fun update(list: List<CalEvent>) { _upcoming.value = list }
+}

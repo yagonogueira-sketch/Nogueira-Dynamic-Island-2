@@ -9,12 +9,21 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
     <!-- Necessário no Android 11+ para ler nome/ícone dos apps que enviam notificações -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Falar com a IA (reconhecimento de voz) e respostas em voz -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
@@ -48,6 +57,16 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Island.Translucent"
             android:windowSoftInputMode="adjustResize|stateVisible" />
+
+        <!-- Conversa rápida com a IA, aberta pela ilha -->
+        <activity
+            android:name=".AssistantActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Island.Translucent"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Ilha como sobreposição comum (não aparece por cima do bloqueio de tela) -->
         <service
@@ -83,6 +102,20 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Só para reagir à senha certa/errada na tela de bloqueio -->
+        <receiver
+            android:name=".service.IslandAdminReceiver"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".service.BootReceiver"

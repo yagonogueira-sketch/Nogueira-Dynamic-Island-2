@@ -48,7 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.seupacote.dynamicisland.ai.AiClient
-import com.seupacote.dynamicisland.characters.Characters
+import com.seupacote.dynamicisland.ai.Persona
 import com.seupacote.dynamicisland.data.ChatMessage
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandNotification
@@ -155,7 +155,7 @@ private fun QuickReplySheet(n: IslandNotification, onSend: (String) -> Unit, onD
                                 val s = Graph.settings.state.value
                                 val prompt = "Recebi esta mensagem de \"${n.title}\" pelo ${n.appName}: \"${n.text}\". " +
                                     "Sugira UMA resposta curta e natural que eu possa enviar. Responda só com o texto da resposta, sem aspas."
-                                AiClient.chat(s, Characters.personaFor(s), listOf(ChatMessage(true, prompt)))
+                                AiClient.chat(s, Persona.prompt(s), listOf(ChatMessage(true, prompt)))
                                     .onSuccess { text = it.trim().trim('"') }
                                     .onFailure { error = it.message }
                                 loading = false

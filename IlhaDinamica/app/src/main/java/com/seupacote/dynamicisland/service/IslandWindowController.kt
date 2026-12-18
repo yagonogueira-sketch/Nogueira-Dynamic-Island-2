@@ -51,6 +51,7 @@ class IslandWindowController(
     private val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     private var view: ComposeView? = null
     private val ambient = AmbientReactions(context)
+    private val watchers = IslandWatchers(context)
 
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -76,7 +77,11 @@ class IslandWindowController(
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> IslandStateManager.setScreenLocked(true)
                 Intent.ACTION_SCREEN_ON -> IslandStateManager.setScreenLocked(keyguard.isKeyguardLocked)
-                Intent.ACTION_USER_PRESENT -> IslandStateManager.setScreenLocked(false)
+                Intent.ACTION_USER_PRESENT -> {
+                    IslandStateManager.setScreenLocked(false)
+                    IslandStateManager.onUnlocked()
+                    watchers.onUnlock()
+                }
             }
         }
     }
@@ -119,6 +124,7 @@ class IslandWindowController(
         }
         ContextCompat.registerReceiver(context, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         ambient.start()
+        watchers.start(lifecycleScope)
 
         // Reposiciona a ilha ao vivo quando o usuário mexe nos ajustes de posição
         lifecycleScope.launch {
@@ -138,6 +144,7 @@ class IslandWindowController(
         val v = view ?: return
         runCatching { context.unregisterReceiver(screenReceiver) }
         ambient.stop()
+        watchers.stop()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         runCatching { windowManager.removeViewImmediate(v) }
         view = null

@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -153,6 +154,35 @@ val IslandBgPalette = listOf(
     0xFF000000, 0xFF101018, 0xFF1A1033, 0xFF0D2137, 0xFF102A1E, 0xFF2B0F16, 0xFF3A2A00, 0xFFFFFFFF,
 )
 val AccentPalette = listOf(
-    0xFF00E5FF, 0xFFFF8FB1, 0xFF76FF03, 0xFFFFD54F, 0xFFFF7043, 0xFFB388FF, 0xFF42A5F5, 0xFFFF1744, 0xFFFFFFFF,
+    0xFF4CF0B0, 0xFF00E5FF, 0xFFFF8FB1, 0xFF76FF03, 0xFFFFD54F, 0xFFFF7043, 0xFFB388FF, 0xFF42A5F5, 0xFFFF1744, 0xFFFFFFFF,
 )
 val TextPalette = listOf(0xFFFFFFFF, 0xFFE0E0E0, 0xFFFFF3E0, 0xFF000000)
+
+/** Prévia dos olhos (com as animações e o movimento do celular), num fundo da cor da ilha. */
+@Composable
+fun EyesPreview(
+    settings: com.seupacote.dynamicisland.data.IslandSettings,
+    tick: Int,
+    kind: com.seupacote.dynamicisland.data.AnimKind,
+    width: androidx.compose.ui.unit.Dp,
+    height: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    val gaze by com.seupacote.dynamicisland.data.MotionState.gaze.collectAsState()
+    androidx.compose.foundation.layout.Box(
+        modifier
+            .clip(RoundedCornerShape(height / 2))
+            .background(Color(settings.islandColor))
+            .padding(horizontal = height * 0.25f, vertical = height * 0.12f),
+        contentAlignment = Alignment.Center
+    ) {
+        com.seupacote.dynamicisland.eyes.EyesView(
+            eyes = settings.eyes,
+            width = width,
+            height = height * 0.76f,
+            reactionTick = tick,
+            kind = kind,
+            gaze = gaze,
+        )
+    }
+}
