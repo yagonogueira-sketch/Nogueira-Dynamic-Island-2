@@ -19,6 +19,8 @@ import com.seupacote.dynamicisland.data.FocusTimer
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandNotification
 import com.seupacote.dynamicisland.data.IslandStateManager
+import com.seupacote.dynamicisland.data.ClockState
+import com.seupacote.dynamicisland.data.GreetingState
 import com.seupacote.dynamicisland.data.Holidays
 import com.seupacote.dynamicisland.data.MoodState
 import com.seupacote.dynamicisland.data.MotionState
@@ -65,6 +67,7 @@ class IslandWatchers(private val context: Context) : SensorEventListener {
                 checkFocus()
                 if (tick % 30 == 0) checkCalendar(now)
                 if (tick % 15 == 3) checkMood(now)
+                if (tick % 60 == 30) ClockState.refresh(context)
                 if (tick % 5 == 1) MoodState.setAudio(runCatching { audio.isMusicActive }.getOrDefault(false))
                 if (tick % 30 == 5) checkWellbeing(now)
                 if (tick % 60 == 10) {
@@ -74,6 +77,30 @@ class IslandWatchers(private val context: Context) : SensorEventListener {
                 tick++
                 delay(1_000L)
             }
+        }
+    }
+
+    /**
+     * Na primeira vez que desbloqueia em cada período aparece embaixo da ilha:
+     * 07h–11h59 "BOM DIA", 12h–18h59 "BOA TARDE", 19h–23h59 "BOA NOITE".
+     */
+    private fun showGreeting(s: com.seupacote.dynamicisland.data.IslandSettings) {
+        if (!s.greetings) return
+        val cal = Calendar.getInstance()
+        val text = when (cal.get(Calendar.HOUR_OF_DAY)) {
+            in 7..11 -> "BOM DIA"
+            in 12..18 -> "BOA TARDE"
+            in 19..23 -> "BOA NOITE"
+            else -> return
+        }
+        val key = java.time.LocalDate.now().toString() + "|" + text
+        if (prefs.getString("greeting", null) == key) return
+        prefs.edit().putString("greeting", key).apply()
+        Graph.appScope.launch {
+            delay(600L)
+            GreetingState.show(text)
+            delay(5_000L)
+            GreetingState.show(null)
         }
     }
 
@@ -199,6 +226,8 @@ class IslandWatchers(private val context: Context) : SensorEventListener {
     /** Resumo do dia no primeiro desbloqueio da manhã. */
     fun onUnlock() {
         val s = Graph.settings.state.value
+        ClockState.refresh(context)
+        showGreeting(s)
         if (!s.dailySummary) return
         val cal = Calendar.getInstance()
         if (cal.get(Calendar.HOUR_OF_DAY) < 5) return

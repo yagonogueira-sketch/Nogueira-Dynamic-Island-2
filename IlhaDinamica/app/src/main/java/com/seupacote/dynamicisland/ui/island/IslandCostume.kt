@@ -28,10 +28,7 @@ fun CostumeOverlay(costume: Costume, modifier: Modifier = Modifier) {
             Costume.PAJAMA -> drawNightcap()
             Costume.EASTER -> drawBunnyEars()
             Costume.SAO_JOAO -> drawStrawHat()
-            Costume.SANTA -> {
-                drawBeard()
-                drawSantaHat(red = Color(0xFFD32F2F), tipRight = true)
-            }
+            Costume.SANTA -> drawSantaHat(red = Color(0xFFD32F2F), tipRight = true)
             Costume.GREEN_HAT -> drawSantaHat(red = Color(0xFF2E7D32), tipRight = false)
             else -> Unit
         }
@@ -88,22 +85,6 @@ private fun DrawScope.drawSantaHat(red: Color, tipRight: Boolean) {
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(h * 0.09f)
     )
     fluff(h * 0.08f, w * 0.12f, w * 0.88f, h * 0.06f, Color.White)
-}
-
-/** Barba e bigode do Papai Noel, embaixo dos olhos. */
-private fun DrawScope.drawBeard() {
-    val w = size.width
-    val h = size.height
-    val white = Color(0xFFFAFAFA)
-    // barba: nuvem de bolinhas na parte de baixo
-    for (row in 0..2) {
-        val y = h * (0.92f + row * 0.11f)
-        val inset = w * (0.12f + row * 0.1f)
-        fluff(y, inset, w - inset, h * (0.11f - row * 0.015f), white)
-    }
-    // bigode
-    drawOval(white, topLeft = Offset(w * 0.33f, h * 0.74f), size = Size(w * 0.18f, h * 0.16f))
-    drawOval(white, topLeft = Offset(w * 0.49f, h * 0.74f), size = Size(w * 0.18f, h * 0.16f))
 }
 
 /** Gorro de pijama listrado com a ponta caída e pompom. */

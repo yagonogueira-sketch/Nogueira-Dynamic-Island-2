@@ -211,8 +211,8 @@ fun EyesView(
 
     // Um único relógio para giro, música, enjoo, sono e expressões.
     // Parado quando nada precisa se mexer (economiza bateria).
-    val needClock = eyes.style.rotates || expressive ||
-        (!locked && (vibing || mood.sick > 0.01f || mood.stress > 0.05f || mood.sleepy > 0.3f))
+    val needClock = eyes.style.rotates || expressive || mood.sleepy > 0.3f ||
+        (!locked && (vibing || mood.sick > 0.01f || mood.stress > 0.05f))
     var time by remember { mutableFloatStateOf(0f) }
     var angle by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(needClock, eyes.style.rotates, eyes.spinRpm) {
@@ -230,18 +230,24 @@ fun EyesView(
         }
     }
 
-    // Piscar: uma corrotina que dorme entre as piscadas (nada roda no meio tempo)
+    // Piscar: uma corrotina que dorme entre as piscadas (nada roda no meio tempo).
+    // Com sono pisca bem mais vezes, devagar e pesado.
     val blink = remember { Animatable(1f) }
-    LaunchedEffect(eyes.blink) {
+    val sleepLevel = if (locked) 0 else (mood.sleepy * 10f).toInt().coerceIn(0, 10)
+    LaunchedEffect(eyes.blink, sleepLevel) {
         if (!eyes.blink) { blink.snapTo(1f); return@LaunchedEffect }
+        val s = sleepLevel / 10f
         while (true) {
-            delay(Random.nextLong(2_800L, 5_600L))
-            blink.animateTo(0.05f, tween(90))
-            blink.animateTo(1f, tween(140))
-            if (Random.nextInt(5) == 0) { // às vezes pisca duas vezes
+            val wait = if (s > 0.05f) Random.nextLong(900L, 2_200L) else Random.nextLong(2_800L, 5_600L)
+            delay(wait)
+            blink.animateTo(0.05f, tween((90 + 260 * s).toInt()))
+            if (s > 0.05f) delay((120 * s).toLong())
+            blink.animateTo(1f, tween((140 + 420 * s).toInt()))
+            val doubles = if (s > 0.3f) 2 else 5
+            if (Random.nextInt(doubles) == 0) { // às vezes pisca duas vezes
                 delay(120L)
-                blink.animateTo(0.05f, tween(80))
-                blink.animateTo(1f, tween(120))
+                blink.animateTo(0.05f, tween((80 + 200 * s).toInt()))
+                blink.animateTo(1f, tween((120 + 300 * s).toInt()))
             }
         }
     }
@@ -272,6 +278,9 @@ fun EyesView(
         val r = min(size.height * 0.42f, size.width * 0.2f)
         drawEye(Offset(size.width * 0.28f, size.height / 2f), r, eyes, angle, left, isRight = false, customBitmap)
         drawEye(Offset(size.width * 0.72f, size.height / 2f), r, eyes, angle, right, isRight = true, customBitmap)
+        // "Zzz" subindo enquanto cochila
+        val sl = if (locked) mood.sleepy else mood.sleepy * (1f - mood.stress)
+        if (sl > 0.3f && !vibing) drawSleepZ(t, sl, lerp(Color(eyes.irisColor), Color.White, 0.5f))
     }
 }
 
@@ -280,15 +289,29 @@ private fun applyMood(b: EyeFrame, m: EyeMood, t: Float, locked: Boolean, expres
     var f = b
     if (m.closed) return f.copy(open = 0f)
 
-    // Sono: pálpebras pesadas e, às vezes, "cochila" e acorda
+    // Sono: pálpebras pesadas e cara de cochilo — os olhos vão fechando devagar,
+    // a "cabeça" cai, e de repente acorda assustado
     val calm = 1f - m.stress
     val sl = m.sleepy * calm
     if (sl > 0.01f) {
-        val nod = if (sl > 0.4f) window((t % 7f) / 7f, 0.55f, 0.72f, 0.84f, 0.9f) * 0.5f * sl else 0f
+        val nap = napAmount(t, sl)
+        val drop = 0.5f * sl
+        val wake = startle(t, sl)
         f = if (expressive) {
-            f.copy(lid = max(f.lid, 0.65f * sl + nod), look = f.look + Offset(0f, 0.25f * sl))
+            f.copy(
+                lid = max(f.lid, (0.6f * sl + nap).coerceAtMost(0.95f)),
+                brow = min(f.brow, -0.5f * sl),
+                look = f.look + Offset(0f, 0.3f * sl + 0.3f * nap),
+                bounce = f.bounce + 0.14f * nap - 0.08f * wake,
+                scale = f.scale * (1f + 0.06f * wake),
+            )
         } else {
-            f.copy(open = min(f.open, 1f - 0.55f * sl - nod), look = f.look + Offset(0f, 0.25f * sl))
+            f.copy(
+                open = min(f.open, (1f - drop - nap).coerceAtLeast(0.04f) + 0.4f * wake),
+                look = f.look + Offset(0f, 0.3f * sl + 0.3f * nap),
+                bounce = f.bounce + 0.14f * nap - 0.08f * wake,
+                scale = f.scale * (1f + 0.06f * wake),
+            )
         }
     }
     if (locked) return f
@@ -327,6 +350,20 @@ private fun applyMood(b: EyeFrame, m: EyeMood, t: Float, locked: Boolean, expres
         )
     }
     return f
+}
+
+/** Cochilo: a cada 6 s os olhos fecham devagar e ficam fechados um pouco (0..1). */
+private fun napAmount(t: Float, sleepy: Float): Float {
+    if (sleepy < 0.3f) return 0f
+    val p = (t % 6f) / 6f
+    return window(p, 0.35f, 0.6f, 0.86f, 0.88f) * (0.35f + 0.65f * sleepy)
+}
+
+/** Logo depois do cochilo, acorda num susto (olhos arregalados por um instante). */
+private fun startle(t: Float, sleepy: Float): Float {
+    if (sleepy < 0.3f) return 0f
+    val p = (t % 6f) / 6f
+    return window(p, 0.88f, 0.9f, 0.93f, 0.99f)
 }
 
 /** Estilo Expressivo: troca de expressão sozinho a cada poucos segundos. */
@@ -833,5 +870,21 @@ private fun DrawScope.drawExpressiveEye(c0: Offset, r: Float, s: EyeSettings, f:
             ink, Offset(c.x - side * hw * 0.98f, lidInner), Offset(c.x + side * hw * 0.98f, lidOuter),
             strokeWidth = stroke * 0.9f, cap = StrokeCap.Round
         )
+    }
+}
+
+/** Letrinhas "z" subindo ao lado do olho direito (cara de cochilo). */
+private fun DrawScope.drawSleepZ(t: Float, sleepy: Float, color: Color) {
+    val h = size.height
+    for (i in 0 until 3) {
+        val p = ((t / 2.4f) + i / 3f) % 1f
+        val s = h * (0.12f + 0.08f * i / 2f + 0.1f * p)
+        val x = size.width * (0.86f + 0.1f * p) + sin((t + i) * 2f) * h * 0.03f
+        val y = h * (0.25f - 0.55f * p)
+        val alpha = (sleepy * sin(p * PI_F)).coerceIn(0f, 1f)
+        val stroke = s * 0.22f
+        drawLine(color, Offset(x, y), Offset(x + s, y), strokeWidth = stroke, cap = StrokeCap.Round, alpha = alpha)
+        drawLine(color, Offset(x + s, y), Offset(x, y + s), strokeWidth = stroke, cap = StrokeCap.Round, alpha = alpha)
+        drawLine(color, Offset(x, y + s), Offset(x + s, y + s), strokeWidth = stroke, cap = StrokeCap.Round, alpha = alpha)
     }
 }

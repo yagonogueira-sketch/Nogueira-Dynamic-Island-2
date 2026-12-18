@@ -282,3 +282,29 @@ object MoodState {
         return switches.size
     }
 }
+
+// ------------------------------------------------------------------
+// Saudação ao desbloquear ("BOM DIA", "BOA TARDE", "BOA NOITE")
+// ------------------------------------------------------------------
+
+object GreetingState {
+    private val _text = MutableStateFlow<String?>(null)
+    val text: StateFlow<String?> = _text.asStateFlow()
+
+    fun show(text: String?) { _text.value = text }
+}
+
+// ------------------------------------------------------------------
+// Relógio do celular: próximo alarme
+// ------------------------------------------------------------------
+
+object ClockState {
+    private val _nextAlarm = MutableStateFlow<Long?>(null)
+    /** Horário do próximo alarme do celular (millis) ou null. */
+    val nextAlarm: StateFlow<Long?> = _nextAlarm.asStateFlow()
+
+    fun refresh(context: android.content.Context) {
+        val am = context.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager
+        _nextAlarm.value = runCatching { am.nextAlarmClock?.triggerTime }.getOrNull()
+    }
+}

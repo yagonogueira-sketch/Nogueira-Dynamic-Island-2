@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.serialization.Serializable
 
 /** De onde veio o aviso mostrado na ilha. */
-enum class NotifKind { MESSAGE, CALENDAR, TASK, WELLBEING, FOCUS, MUSIC, SEARCH, DOWNLOAD }
+enum class NotifKind { MESSAGE, CALENDAR, TASK, WELLBEING, FOCUS, MUSIC, SEARCH, DOWNLOAD, CLOCK }
 
 /** Aviso já "traduzido" para a ilha. Não é serializado (vive só em memória). */
 data class IslandNotification(
@@ -89,7 +89,7 @@ enum class Costume(val label: String, val hat: Boolean, val corner: Boolean) {
     CARNIVAL("Máscara de Carnaval", false, true),
     SAO_JOAO("Chapéu de palha (São João)", true, false),
     HALLOWEEN("Abóbora e fantasmas (Halloween)", false, true),
-    SANTA("Gorro e barba de Papai Noel", true, false),
+    SANTA("Gorro de Natal vermelho", true, false),
     GREEN_HAT("Gorro verde (Natal)", true, false),
 }
 
@@ -101,7 +101,7 @@ enum class CostumePick(val label: String) {
 }
 
 @Serializable
-enum class ChristmasStyle(val label: String) { SANTA("Papai Noel"), GREEN_HAT("Gorro verde") }
+enum class ChristmasStyle(val label: String) { SANTA("Gorro vermelho"), GREEN_HAT("Gorro verde") }
 
 @Serializable
 enum class EyeShape(val label: String) { ROUND("Redondo"), ALMOND("Amêndoa"), WIDE("Largo") }
@@ -233,6 +233,11 @@ data class IslandSettings(
     val nightEndHour: Int = 7,
     /** Gorro de pijama à noite. */
     val pajamaHat: Boolean = true,
+
+    // Relógio do celular: alarmes, timer e cronômetro aparecem na ilha
+    val clockAlerts: Boolean = true,
+    /** "BOM DIA / BOA TARDE / BOA NOITE" na primeira vez que desbloqueia em cada período. */
+    val greetings: Boolean = true,
 
     // Fantasias de feriado
     val costumePick: CostumePick = CostumePick.AUTO,

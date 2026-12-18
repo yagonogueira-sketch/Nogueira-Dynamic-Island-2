@@ -114,7 +114,7 @@ object IslandStateManager {
         react(
             when {
                 flood -> AnimKind.ANGRY
-                n.kind == NotifKind.CALENDAR || n.kind == NotifKind.TASK -> AnimKind.ALERT
+                n.kind == NotifKind.CALENDAR || n.kind == NotifKind.TASK || n.kind == NotifKind.CLOCK -> AnimKind.ALERT
                 n.kind == NotifKind.WELLBEING -> AnimKind.LOOK_AROUND
                 n.kind == NotifKind.FOCUS || n.kind == NotifKind.DOWNLOAD -> AnimKind.HAPPY
                 n.kind == NotifKind.SEARCH -> AnimKind.SURPRISED

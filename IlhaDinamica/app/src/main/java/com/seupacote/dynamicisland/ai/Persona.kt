@@ -43,6 +43,7 @@ object Persona {
                 append(if (m.isVideo) "ASSISTINDO: " else "OUVINDO: ")
                 append("${m.title}${if (m.artist.isNotBlank()) " — " + m.artist else ""} (${m.appName})\n")
             }
+            com.seupacote.dynamicisland.data.ClockState.nextAlarm.value?.let { append("PRÓXIMO ALARME DO CELULAR: ${fmt.format(Date(it))}\n") }
             val f = FocusTimer.state.value
             if (f.running) append("MODO FOCO: ativo, ${f.label()} ${if (f.mode == com.seupacote.dynamicisland.data.FocusMode.STOPWATCH) "decorridos" else "restantes"}\n")
             append("TAREFAS:\n")

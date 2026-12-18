@@ -1,5 +1,6 @@
 package com.seupacote.dynamicisland.ui.island
 
+import android.app.KeyguardManager
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -23,8 +24,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,9 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -71,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,7 +85,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -89,6 +97,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -96,9 +105,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seupacote.dynamicisland.data.AnimKind
+import com.seupacote.dynamicisland.data.AppState
 import com.seupacote.dynamicisland.data.AvatarEvent
 import com.seupacote.dynamicisland.data.CalEvent
 import com.seupacote.dynamicisland.data.CalendarState
+import com.seupacote.dynamicisland.data.ClockState
+import com.seupacote.dynamicisland.data.GreetingState
 import com.seupacote.dynamicisland.data.DownloadInfo
 import com.seupacote.dynamicisland.data.DownloadState
 import com.seupacote.dynamicisland.data.FocusMode
@@ -107,6 +119,7 @@ import com.seupacote.dynamicisland.data.FocusTimer
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandMode
 import com.seupacote.dynamicisland.data.IslandNotification
+import com.seupacote.dynamicisland.data.IslandPosition
 import com.seupacote.dynamicisland.data.IslandSettings
 import com.seupacote.dynamicisland.data.IslandStateManager
 import com.seupacote.dynamicisland.data.MediaInfo
@@ -127,6 +140,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Margem transparente em volta da ilha (para o brilho dos olhos).
@@ -136,8 +150,7 @@ object IslandLayout {
     const val OVERFLOW_DP = 8
     /** Em cima sobra mais espaço para os chapéus e as orelhas das fantasias. */
     const val OVERFLOW_TOP_DP = 16
-    /** Embaixo sobra espaço para a barba do Papai Noel. */
-    const val OVERFLOW_BOTTOM_DP = 12
+    const val OVERFLOW_BOTTOM_DP = 8
 }
 
 /** Lembra a última animação tocada, para não repetir quando a ilha reaparece. */
@@ -208,7 +221,10 @@ fun DynamicIslandUI() {
     // Na tela bloqueada fica só a pílula com os olhos (nada de notificação)
     val mode = if (locked) IslandMode.COLLAPSED else rawMode
     val m = media
-    val videoPlaying = m != null && m.playing && m.isVideo
+    val appNow by AppState.current.collectAsStateWithLifecycle()
+    // YouTube etc. só conta como "assistindo" com o app aberto na tela;
+    // tocando em segundo plano (música no YouTube) a ilha curte como música
+    val videoPlaying = m != null && m.playing && m.isVideo && (appNow == null || appNow == m.packageName)
     // Qualquer música tocando (Spotify, YouTube, WhatsApp, player do celular...): a ilha curte junto
     val musicPlaying = settings.musicEnabled && !videoPlaying && ((m != null && m.playing) || audio)
     val live = when {
@@ -241,12 +257,39 @@ fun DynamicIslandUI() {
         if (reaction.tick > 0 && settings.haptics && !locked) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.4f) + fadeIn(),
-        exit = scaleOut(targetScale = 0.4f) + fadeOut(),
-    ) {
-        IslandSurface(settings, dims, mode, current, active.size, index, locked, reaction, tasks, media, focus, events, download, live, ambience)
+    val greeting by GreetingState.text.collectAsStateWithLifecycle()
+    val align = when (settings.position) {
+        IslandPosition.LEFT -> Alignment.Start
+        IslandPosition.RIGHT -> Alignment.End
+        IslandPosition.CENTER -> Alignment.CenterHorizontally
+    }
+    Column(horizontalAlignment = align) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.4f) + fadeIn(),
+            exit = scaleOut(targetScale = 0.4f) + fadeOut(),
+        ) {
+            IslandSurface(settings, dims, mode, current, active.size, index, locked, reaction, tasks, media, focus, events, download, live, ambience)
+        }
+        // "BOM DIA", "BOA TARDE", "BOA NOITE" embaixo da ilha ao abrir o celular
+        AnimatedVisibility(
+            visible = greeting != null && !locked,
+            enter = fadeIn(tween(400)) + scaleIn(tween(400), initialScale = 0.7f),
+            exit = fadeOut(tween(500)),
+        ) {
+            Text(
+                greeting.orEmpty(),
+                color = Color(settings.accentColor),
+                fontSize = dims.sp(15f),
+                fontWeight = FontWeight.Black,
+                letterSpacing = 3.sp,
+                modifier = Modifier
+                    .padding(horizontal = IslandLayout.OVERFLOW_DP.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(settings.islandColor).copy(alpha = 0.92f))
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+        }
     }
 }
 
@@ -373,52 +416,100 @@ private fun IslandSurface(
     val mood = ambience.mood.copy(closed = ghostOverEyes)
     val cornerSize = d.pill * 0.9f
 
+    val keyguard = remember { context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as KeyguardManager }
+    val view = LocalView.current
+    // Aba que o card abre: se tocou num aviso, abre nas notificações; senão nas tarefas do dia
+    var openTab by remember { mutableStateOf(CardTab.TASKS) }
+
+    fun onTap() {
+        // Se o estado de "bloqueado" ficou preso, confere com o sistema antes de ignorar o toque
+        if (locked) {
+            if (keyguard.isKeyguardLocked) return
+            IslandStateManager.setScreenLocked(false)
+        }
+        if (settings.haptics) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        val t = System.currentTimeMillis()
+        taps.addLast(t)
+        while (taps.isNotEmpty() && t - taps.first() > 1500L) taps.removeFirst()
+        if (taps.size >= 5 && settings.ambientReactions) {
+            taps.clear()
+            IslandStateManager.react(AnimKind.ANGRY)
+            return
+        }
+        when (mode) {
+            IslandMode.EXPANDED -> IslandStateManager.collapse()
+            IslandMode.NOTIFICATION_PEEK -> {
+                openTab = if (current != null && current.kind != NotifKind.SEARCH) CardTab.NOTIFS else CardTab.TASKS
+                IslandStateManager.expand()
+            }
+            IslandMode.COLLAPSED -> {
+                openTab = CardTab.TASKS
+                IslandStateManager.expand()
+            }
+        }
+    }
+
+    // O toque vale na ilha inteira (inclusive na margem em volta), e os botões de dentro têm prioridade
     Box(
-        Modifier.padding(
-            start = IslandLayout.OVERFLOW_DP.dp,
-            end = IslandLayout.OVERFLOW_DP.dp,
-            top = IslandLayout.OVERFLOW_TOP_DP.dp,
-            bottom = IslandLayout.OVERFLOW_BOTTOM_DP.dp
-        )
+        Modifier
+            .pointerInput(locked, mode, current) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = viewConfiguration.touchSlop
+                    var dy = 0f
+                    var dx = 0f
+                    var upChange: PointerInputChange? = null
+                    var dragging = false
+                    val beforeLong = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (c.changedToUpIgnoreConsumed()) { upChange = c; break }
+                            dy += c.positionChange().y
+                            dx += c.positionChange().x
+                            if (abs(dy) > slop || abs(dx) > slop) { dragging = true; break }
+                        }
+                        true
+                    }
+                    when {
+                        // Toque longo: falar com a IA
+                        beforeLong == null -> {
+                            if (!locked) NotificationActions.openAssistant(context, voice = true)
+                            do {
+                                val ev = awaitPointerEvent()
+                                ev.changes.forEach { it.consume() }
+                            } while (ev.changes.any { it.pressed })
+                        }
+                        // Toque simples (se nenhum botão de dentro já tratou)
+                        upChange != null -> if (!upChange!!.isConsumed) onTap()
+                        // Arrastar para baixo abre, para cima fecha
+                        dragging -> {
+                            while (true) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                dy += c.positionChange().y
+                                c.consume()
+                                if (c.changedToUpIgnoreConsumed()) break
+                            }
+                            if (!locked && abs(dy) > abs(dx)) {
+                                if (dy < -40f) IslandStateManager.collapse()
+                                else if (dy > 40f) { openTab = CardTab.TASKS; IslandStateManager.expand() }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(
+                start = IslandLayout.OVERFLOW_DP.dp,
+                end = IslandLayout.OVERFLOW_DP.dp,
+                top = IslandLayout.OVERFLOW_TOP_DP.dp,
+                bottom = IslandLayout.OVERFLOW_BOTTOM_DP.dp
+            )
     ) {
         Box(
             modifier = Modifier
                 .border(1.dp, colors.accent.copy(alpha = borderAlpha), shape)
                 .onSizeChanged { islandWidthPx = it.width }
                 .clip(shape)
-                .background(colors.bg)
-                .pointerInput(locked) {
-                    if (locked) return@pointerInput
-                    var drag = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { drag = 0f },
-                        onDragEnd = {
-                            when {
-                                drag < -40f -> IslandStateManager.collapse()
-                                drag > 40f -> IslandStateManager.expand()
-                            }
-                        },
-                        onVerticalDrag = { change, dy -> change.consume(); drag += dy }
-                    )
-                }
-                .combinedClickable(
-                    onClick = {
-                        if (!locked) {
-                            val t = System.currentTimeMillis()
-                            taps.addLast(t)
-                            while (taps.isNotEmpty() && t - taps.first() > 1500L) taps.removeFirst()
-                            if (taps.size >= 4 && settings.ambientReactions) {
-                                taps.clear()
-                                IslandStateManager.react(AnimKind.ANGRY)
-                            } else when (mode) {
-                                IslandMode.EXPANDED -> IslandStateManager.collapse()
-                                else -> IslandStateManager.expand()
-                            }
-                        }
-                    },
-                    // Toque longo: falar com a IA
-                    onLongClick = { if (!locked) NotificationActions.openAssistant(context, voice = true) }
-                ),
+                .background(colors.bg),
             contentAlignment = Alignment.Center
         ) {
             // Fundos: imagem escolhida e efeitos animados
@@ -451,7 +542,7 @@ private fun IslandSurface(
                 when (m) {
                     IslandMode.COLLAPSED -> Collapsed(d, pillH, live, focus, media, download, now, colors, count, locked, if (costume.corner && !locked) cornerSize else 0.dp)
                     IslandMode.NOTIFICATION_PEEK -> Peek(d, current, events, now, colors)
-                    IslandMode.EXPANDED -> Expanded(d, settings, current, count, index, tasks, media, focus, events, download, now, colors)
+                    IslandMode.EXPANDED -> Expanded(d, settings, current, count, index, tasks, media, live == Live.MUSIC, openTab, now, colors)
                 }
             }
         }
@@ -577,6 +668,7 @@ private fun kindIcon(kind: NotifKind): ImageVector? = when (kind) {
     NotifKind.MUSIC -> Icons.Rounded.MusicNote
     NotifKind.SEARCH -> Icons.Rounded.Search
     NotifKind.DOWNLOAD -> Icons.Rounded.DownloadDone
+    NotifKind.CLOCK -> Icons.Rounded.Alarm
     NotifKind.MESSAGE -> null
 }
 
@@ -684,6 +776,9 @@ private fun NotifIcon(n: IslandNotification?, colors: IslandColors, size: Dp) {
 // Toque: um retângulo compacto com as informações
 // ------------------------------------------------------------------
 
+/** O que o card mostra: tarefas do dia (padrão), notificações ou a música. */
+private enum class CardTab { TASKS, NOTIFS, MUSIC }
+
 @Composable
 private fun Expanded(
     d: Dims,
@@ -693,15 +788,21 @@ private fun Expanded(
     index: Int,
     tasks: List<TaskItem>,
     media: MediaInfo?,
-    focus: FocusState,
-    events: List<CalEvent>,
-    download: DownloadInfo?,
+    musicOn: Boolean,
+    initialTab: CardTab,
     now: Long,
     colors: IslandColors,
 ) {
     val context = LocalContext.current
+    var tab by remember { mutableStateOf(initialTab) }
+    val nextAlarm by ClockState.nextAlarm.collectAsStateWithLifecycle()
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val dateFmt = remember { SimpleDateFormat("EEE, d MMM", Locale("pt", "BR")) }
+
+    fun select(t: CardTab) {
+        tab = if (tab == t) CardTab.TASKS else t
+        IslandStateManager.touch()
+    }
 
     Column(
         Modifier
@@ -709,150 +810,204 @@ private fun Expanded(
             .padding(horizontal = 14.dp * d.scale, vertical = 12.dp * d.scale),
         verticalArrangement = Arrangement.spacedBy(8.dp * d.scale)
     ) {
-        // Cabeçalho: olhos (desenhados por cima) + hora
+        // Cabeçalho: olhos (desenhados por cima) + título, hora e próximo alarme
         Row(verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(width = d.eyeW, height = d.eyeH))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(timeFmt.format(Date(now)), color = colors.text, fontWeight = FontWeight.Bold, fontSize = d.sp(18f))
-                Text(dateFmt.format(Date(now)), color = colors.subtle, fontSize = d.sp(11f))
-            }
-            if (count > 1) {
-                SmallIcon(Icons.Rounded.ChevronLeft, colors, d) { IslandStateManager.previous() }
-                Text("${index + 1}/$count", color = colors.subtle, fontSize = d.sp(11f))
-                SmallIcon(Icons.Rounded.ChevronRight, colors, d) { IslandStateManager.next() }
-            }
-        }
-
-        // Aviso atual
-        if (n != null) {
-            InfoRow(colors) {
-                NotifIcon(n, colors, 26.dp * d.scale)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(n.displayName, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = d.sp(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val sub = if (n.kind == NotifKind.MESSAGE && settings.showMessageText) n.text else subtitleFor(n)
-                    if (sub.isNotBlank()) Text(sub, color = colors.subtle, fontSize = d.sp(11f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                val meeting = n.meetingUrl
-                if (n.kind == NotifKind.SEARCH) {
-                    SmallIcon(Icons.Rounded.Search, colors, d) { NotificationActions.searchWithAi(context, n.title) }
-                } else {
-                    if (meeting != null) SmallIcon(Icons.Rounded.Videocam, colors, d) { NotificationActions.joinMeeting(context, meeting) }
-                    if (n.replyAction != null) SmallIcon(Icons.AutoMirrored.Rounded.Reply, colors, d) { NotificationActions.openQuickReply(context, n) }
-                    SmallIcon(Icons.AutoMirrored.Rounded.OpenInNew, colors, d) { NotificationActions.open(context, n) }
-                }
-                SmallIcon(Icons.Rounded.Close, colors, d) {
-                    if (!n.isDemo && n.kind == NotifKind.MESSAGE) IslandNotificationListener.cancel(n.key)
-                    IslandStateManager.dismissCurrent()
-                }
-            }
-        }
-
-        // Download
-        if (download != null && settings.downloadProgress) {
-            InfoRow(colors) {
-                Icon(Icons.Rounded.Download, null, tint = MatrixGreen, modifier = Modifier.size(20.dp * d.scale))
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(download.title, color = colors.text, fontSize = d.sp(12f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(4.dp))
-                    ProgressBar(if (download.fraction < 0f) 0f else download.fraction, MatrixGreen, colors)
-                }
-                Spacer(Modifier.width(8.dp))
                 Text(
-                    if (download.fraction < 0f) "…" else "${(download.fraction * 100).toInt()}%",
-                    color = MatrixGreen, fontSize = d.sp(12f), fontFamily = FontFamily.Monospace
+                    when (tab) {
+                        CardTab.TASKS -> "Tarefas de hoje"
+                        CardTab.NOTIFS -> "Notificações"
+                        CardTab.MUSIC -> "Tocando agora"
+                    },
+                    color = colors.text, fontWeight = FontWeight.Bold, fontSize = d.sp(15f)
+                )
+                val alarm = nextAlarm?.takeIf { it > now && it - now < 24 * 3_600_000L }
+                Text(
+                    "${timeFmt.format(Date(now))} • ${dateFmt.format(Date(now))}" + (if (alarm != null) "  ⏰ ${timeFmt.format(Date(alarm))}" else ""),
+                    color = colors.subtle, fontSize = d.sp(11f), maxLines = 1
                 )
             }
         }
 
-        // Música / vídeo
-        if (media != null && (settings.musicEnabled || settings.watchVideos)) {
-            InfoRow(colors) {
-                val art = media.art
-                if (art != null) {
-                    Image(art, null, Modifier.size(32.dp * d.scale).clip(RoundedCornerShape(8.dp)))
-                } else {
-                    Icon(if (media.isVideo) Icons.Rounded.Videocam else Icons.Rounded.MusicNote, null, tint = colors.accent, modifier = Modifier.size(24.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(media.title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = d.sp(12f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOf(media.artist, media.appName).filter { it.isNotBlank() }.joinToString(" • "),
-                        color = colors.subtle, fontSize = d.sp(10f), maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    if (media.durationMs > 0) {
-                        Spacer(Modifier.height(4.dp))
-                        ProgressBar(media.currentPosition(now).toFloat() / media.durationMs, colors.accent, colors)
-                    }
-                }
-                // A IA identifica a música / o vídeo
-                SmallIcon(Icons.Rounded.AutoAwesome, colors, d) {
-                    val what = if (media.isVideo) "o vídeo" else "a música"
-                    NotificationActions.searchWithAi(
-                        context,
-                        "$what \"${media.title}\"${if (media.artist.isNotBlank()) " de ${media.artist}" else ""}"
-                    )
-                }
-                SmallIcon(Icons.Rounded.SkipPrevious, colors, d) { MediaState.previous(); IslandStateManager.touch() }
-                SmallIcon(if (media.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, colors, d) {
-                    MediaState.playPause(); IslandStateManager.touch()
-                }
-                SmallIcon(Icons.Rounded.SkipNext, colors, d) { MediaState.next(); IslandStateManager.touch() }
-            }
+        when (tab) {
+            CardTab.TASKS -> TodayTasks(d, tasks, colors)
+            CardTab.NOTIFS -> NotificationPane(d, settings, n, count, index, colors)
+            CardTab.MUSIC -> MusicPane(d, media, musicOn, now, colors)
         }
 
-        // Foco
-        InfoRow(colors) {
-            Icon(Icons.Rounded.Timer, null, tint = if (focus.running && focus.mode == FocusMode.FOCUS) FocusRed else colors.accent, modifier = Modifier.size(20.dp * d.scale))
-            Spacer(Modifier.width(8.dp))
-            if (focus.running) {
+        // Embaixo: notificações, música e IA
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                RoundAction(Icons.Rounded.Notifications, colors, d, primary = tab == CardTab.NOTIFS) { select(CardTab.NOTIFS) }
+                if (count > 0) Badge(count, colors, Modifier.align(Alignment.TopEnd))
+            }
+            Box {
+                RoundAction(Icons.Rounded.MusicNote, colors, d, primary = tab == CardTab.MUSIC) { select(CardTab.MUSIC) }
+                if (musicOn) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent)
+                    )
+                }
+            }
+            RoundAction(Icons.Rounded.AutoAwesome, colors, d, primary = false) { NotificationActions.openAssistant(context, voice = false) }
+        }
+    }
+}
+
+@Composable
+private fun Badge(count: Int, colors: IslandColors, modifier: Modifier) {
+    Box(
+        modifier
+            .size(16.dp)
+            .clip(CircleShape)
+            .background(Color(0xFFFF5252)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(if (count > 9) "9+" else "$count", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Tarefas do dia: pendentes primeiro (pelo horário), toque no círculo para concluir. */
+@Composable
+private fun TodayTasks(d: Dims, tasks: List<TaskItem>, colors: IslandColors) {
+    val context = LocalContext.current
+    val pending = tasks.filter { !it.done }.sortedWith(compareBy<TaskItem>({ it.timeMinutes ?: Int.MAX_VALUE }, { -it.priority.ordinal }))
+    val done = tasks.filter { it.done }
+    if (pending.isEmpty() && done.isEmpty()) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Nenhuma tarefa para hoje ✨", color = colors.subtle, fontSize = d.sp(12f))
+            Spacer(Modifier.height(6.dp))
+            IslandChip(null, "Nova tarefa", colors, d, primary = true) { NotificationActions.openMain(context, "agenda") }
+        }
+        return
+    }
+    val shown = pending.take(5) + done.take((6 - pending.size.coerceAtMost(5)).coerceIn(0, 2))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        shown.forEach { t ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.text.copy(alpha = 0.07f))
+                    .clickable { Graph.tasks.toggle(t.id); IslandStateManager.touch() }
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(18.dp * d.scale)
+                        .clip(CircleShape)
+                        .border(2.dp, if (t.done) colors.accent else colors.subtle, CircleShape)
+                        .background(if (t.done) colors.accent else Color.Transparent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (t.done) Icon(Icons.Rounded.Check, null, tint = colors.bg, modifier = Modifier.size(12.dp * d.scale))
+                }
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    focus.label(now), color = colors.text, fontSize = d.sp(16f),
-                    fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f)
+                    t.title, color = if (t.done) colors.subtle else colors.text, fontSize = d.sp(13f),
+                    textDecoration = if (t.done) TextDecoration.LineThrough else null,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                 )
-                SmallIcon(if (focus.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, colors, d) { FocusTimer.toggle(); IslandStateManager.touch() }
-                SmallIcon(Icons.Rounded.Stop, colors, d) { FocusTimer.stop(); IslandStateManager.touch() }
-            } else {
-                Text("Foco", color = colors.text, fontSize = d.sp(13f), modifier = Modifier.weight(1f))
-                IslandChip(null, "${settings.focusMinutes} min", colors, d, primary = true) {
-                    FocusTimer.start(settings.focusMinutes)
-                    IslandStateManager.react(AnimKind.HAPPY)
-                    IslandStateManager.touch()
-                }
-                Spacer(Modifier.width(6.dp))
-                IslandChip(null, "Livre", colors, d) { FocusTimer.startStopwatch(); IslandStateManager.touch() }
-            }
-        }
-
-        // Agenda
-        val next = events.firstOrNull { !it.allDay && it.end > now }
-        val pending = tasks.count { !it.done }
-        if (next != null || pending > 0) {
-            InfoRow(colors, onClick = { NotificationActions.openMain(context, "agenda") }) {
-                Icon(Icons.Rounded.CalendarMonth, null, tint = colors.accent, modifier = Modifier.size(20.dp * d.scale))
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    if (next != null) {
-                        Text(
-                            "${if (next.begin <= now) "Agora" else timeFmt.format(Date(next.begin))} • ${next.title}",
-                            color = colors.text, fontSize = d.sp(12f), maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (pending > 0) Text("$pending tarefa${if (pending == 1) "" else "s"} pendente${if (pending == 1) "" else "s"}", color = colors.subtle, fontSize = d.sp(11f))
+                val tm = t.timeMinutes
+                if (tm != null) {
+                    Text("%02d:%02d".format(tm / 60, tm % 60), color = colors.accent, fontSize = d.sp(11f), fontFamily = FontFamily.Monospace)
                 }
             }
         }
+        val more = pending.size - 5
+        if (more > 0) {
+            Text(
+                "+$more tarefa${if (more == 1) "" else "s"}", color = colors.subtle, fontSize = d.sp(11f),
+                modifier = Modifier.clickable { NotificationActions.openMain(context, "agenda") }.padding(start = 6.dp)
+            )
+        }
+    }
+}
 
-        // Atalhos
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RoundAction(Icons.Rounded.Mic, colors, d, primary = true) { NotificationActions.openAssistant(context, voice = true) }
-            RoundAction(Icons.Rounded.AutoAwesome, colors, d) { NotificationActions.openAssistant(context, voice = false) }
-            RoundAction(Icons.Rounded.CalendarMonth, colors, d) { NotificationActions.openMain(context, "agenda") }
-            RoundAction(Icons.Rounded.Timer, colors, d) { NotificationActions.openMain(context, "foco") }
-            RoundAction(Icons.Rounded.Visibility, colors, d) { NotificationActions.openMain(context, "olhos") }
+@Composable
+private fun NotificationPane(d: Dims, settings: IslandSettings, n: IslandNotification?, count: Int, index: Int, colors: IslandColors) {
+    val context = LocalContext.current
+    if (n == null) {
+        Text("Nenhuma notificação", color = colors.subtle, fontSize = d.sp(12f), modifier = Modifier.padding(start = 4.dp))
+        return
+    }
+    InfoRow(colors) {
+        NotifIcon(n, colors, 26.dp * d.scale)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(n.displayName, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = d.sp(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = if (n.kind == NotifKind.MESSAGE && settings.showMessageText) n.text else subtitleFor(n)
+            if (sub.isNotBlank()) Text(sub, color = colors.subtle, fontSize = d.sp(11f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (count > 1) {
+            SmallIcon(Icons.Rounded.ChevronLeft, colors, d) { IslandStateManager.previous() }
+            Text("${index + 1}/$count", color = colors.subtle, fontSize = d.sp(11f))
+            SmallIcon(Icons.Rounded.ChevronRight, colors, d) { IslandStateManager.next() }
+        }
+        Spacer(Modifier.weight(1f))
+        val meeting = n.meetingUrl
+        if (n.kind == NotifKind.SEARCH) {
+            SmallIcon(Icons.Rounded.Search, colors, d) { NotificationActions.searchWithAi(context, n.title) }
+        } else {
+            if (meeting != null) SmallIcon(Icons.Rounded.Videocam, colors, d) { NotificationActions.joinMeeting(context, meeting) }
+            if (n.replyAction != null) SmallIcon(Icons.AutoMirrored.Rounded.Reply, colors, d) { NotificationActions.openQuickReply(context, n) }
+            SmallIcon(Icons.AutoMirrored.Rounded.OpenInNew, colors, d) { NotificationActions.open(context, n) }
+        }
+        SmallIcon(Icons.Rounded.Close, colors, d) {
+            if (!n.isDemo && (n.kind == NotifKind.MESSAGE || n.kind == NotifKind.CLOCK)) IslandNotificationListener.cancel(n.key)
+            IslandStateManager.dismissCurrent()
+        }
+    }
+}
+
+@Composable
+private fun MusicPane(d: Dims, media: MediaInfo?, musicOn: Boolean, now: Long, colors: IslandColors) {
+    val context = LocalContext.current
+    if (media == null) {
+        Text(
+            if (musicOn) "Tocando áudio em outro app 🎵" else "Nada tocando agora",
+            color = colors.subtle, fontSize = d.sp(12f), modifier = Modifier.padding(start = 4.dp)
+        )
+        return
+    }
+    InfoRow(colors) {
+        val art = media.art
+        if (art != null) {
+            Image(art, null, Modifier.size(44.dp * d.scale).clip(RoundedCornerShape(10.dp)))
+        } else {
+            Icon(if (media.isVideo) Icons.Rounded.Videocam else Icons.Rounded.MusicNote, null, tint = colors.accent, modifier = Modifier.size(30.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(media.title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = d.sp(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOf(media.artist, media.appName).filter { it.isNotBlank() }.joinToString(" • "),
+                color = colors.subtle, fontSize = d.sp(11f), maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (media.durationMs > 0) {
+                Spacer(Modifier.height(5.dp))
+                ProgressBar(media.currentPosition(now).toFloat() / media.durationMs, colors.accent, colors)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        SmallIcon(Icons.Rounded.SkipPrevious, colors, d) { MediaState.previous(); IslandStateManager.touch() }
+        SmallIcon(if (media.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, colors, d) { MediaState.playPause(); IslandStateManager.touch() }
+        SmallIcon(Icons.Rounded.SkipNext, colors, d) { MediaState.next(); IslandStateManager.touch() }
+        Spacer(Modifier.width(8.dp))
+        // A IA conta sobre a música / o vídeo
+        IslandChip(Icons.Rounded.AutoAwesome, "Sobre", colors, d) {
+            val what = if (media.isVideo) "o vídeo" else "a música"
+            NotificationActions.searchWithAi(context, "$what \"${media.title}\"${if (media.artist.isNotBlank()) " de ${media.artist}" else ""}")
         }
     }
 }

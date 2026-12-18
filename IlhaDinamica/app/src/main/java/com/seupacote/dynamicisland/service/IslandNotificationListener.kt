@@ -45,13 +45,22 @@ class IslandNotificationListener : NotificationListenerService() {
         // Downloads (qualquer app): a borda da ilha acompanha a porcentagem
         if (settings.downloadProgress && trackDownload(sbn)) return
 
+        // Relógio do celular (alarme tocando, timer, cronômetro): sempre aparece, se ativado
+        val isClock = settings.clockAlerts && (
+            sbn.packageName in CLOCK_APPS ||
+                n.category == Notification.CATEGORY_ALARM ||
+                n.category == "stopwatch" || n.category == "reminder" && sbn.packageName.contains("clock")
+            )
+
         // Filtro de apps escolhido na personalização
-        when (settings.appFilterMode) {
-            AppFilterMode.ALL -> if (sbn.packageName in settings.blockedApps) return
-            AppFilterMode.SELECTED -> if (sbn.packageName !in settings.allowedApps) return
-        }
+        if (!isClock) {
+            when (settings.appFilterMode) {
+                AppFilterMode.ALL -> if (sbn.packageName in settings.blockedApps) return
+                AppFilterMode.SELECTED -> if (sbn.packageName !in settings.allowedApps) return
+            }
+        } else if (sbn.packageName in settings.blockedApps) return
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        if (settings.ignoreOngoing && (sbn.isOngoing || (n.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0)) return
+        if (!isClock && settings.ignoreOngoing && (sbn.isOngoing || (n.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0)) return
         if (n.category == Notification.CATEGORY_TRANSPORT || n.category == Notification.CATEGORY_PROGRESS) {
             if (settings.ignoreOngoing) return
         }
@@ -70,9 +79,10 @@ class IslandNotificationListener : NotificationListenerService() {
         val appName = runCatching {
             pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString()
         }.getOrDefault(sbn.packageName)
-        val icon = runCatching {
-            pm.getApplicationIcon(sbn.packageName).toBitmap(96, 96).asImageBitmap()
-        }.getOrNull()
+        // Ícones guardados em cache: não decodifica de novo a cada notificação
+        val icon = iconCache.getOrPut(sbn.packageName) {
+            runCatching { pm.getApplicationIcon(sbn.packageName).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+        }
 
         val replyAction = n.actions?.firstOrNull { action ->
             action.remoteInputs?.any { it.allowFreeFormInput } == true
@@ -106,6 +116,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 replyAction = replyAction,
                 isGroup = group,
                 displayName = displayName,
+                kind = if (isClock) NotifKind.CLOCK else NotifKind.MESSAGE,
             ),
             alert = !alertOnce
         )
@@ -222,7 +233,17 @@ class IslandNotificationListener : NotificationListenerService() {
         return last.getCharSequence("text")
     }
 
+    private val iconCache = HashMap<String, androidx.compose.ui.graphics.ImageBitmap?>()
+
     companion object {
+        /** Apps de relógio mais comuns (Google, Samsung, Xiaomi, Motorola, OnePlus...). */
+        val CLOCK_APPS = setOf(
+            "com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage",
+            "com.miui.clock", "com.android.alarmclock", "com.motorola.timeweatherwidget",
+            "com.oneplus.deskclock", "com.coloros.alarmclock", "com.oplus.alarmclock",
+            "com.huawei.deskclock", "com.hihonor.deskclock", "com.lge.clock", "com.asus.deskclock",
+        )
+
         private val DOWNLOAD_APPS = setOf(
             "com.android.providers.downloads", "com.android.vending", "com.android.chrome",
             "com.google.android.apps.docs", "org.telegram.messenger", "com.brave.browser",

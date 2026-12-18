@@ -76,6 +76,7 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
                     IslandStateManager.ambient(AnimKind.SURPRISED, cooldownMs = 20_000L)
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> MoodState.setCharging(false)
+                android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED -> com.seupacote.dynamicisland.data.ClockState.refresh(context)
                 Intent.ACTION_BATTERY_LOW -> IslandStateManager.ambient(AnimKind.SLEEPY, cooldownMs = 0L)
                 Intent.ACTION_SCREEN_ON -> updateSensor(true)
                 Intent.ACTION_SCREEN_OFF -> {
@@ -94,6 +95,7 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)
             addAction(Intent.ACTION_BATTERY_LOW)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -105,6 +107,7 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         MoodState.setCharging(bm.isCharging)
         runCatching { audio.registerAudioPlaybackCallback(playbackCallback, mainHandler) }
+        com.seupacote.dynamicisland.data.ClockState.refresh(context)
         checkAudio.run()
     }
 

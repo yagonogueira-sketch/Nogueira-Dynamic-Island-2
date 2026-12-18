@@ -208,6 +208,16 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
             SettingSlider("A noite começa às", s.nightStartHour, 18..23, "h") { v -> Graph.settings.update { it.copy(nightStartHour = v) } }
             SettingSlider("A noite termina às", s.nightEndHour, 4..10, "h") { v -> Graph.settings.update { it.copy(nightEndHour = v) } }
             SettingSwitch("Gorro de pijama à noite", null, s.pajamaHat) { v -> Graph.settings.update { it.copy(pajamaHat = v) } }
+            SettingSwitch(
+                "Saudação ao abrir o celular",
+                "BOM DIA (7h–11h59), BOA TARDE (12h–18h59) e BOA NOITE (19h–23h59) na primeira vez de cada período",
+                s.greetings
+            ) { v -> Graph.settings.update { it.copy(greetings = v) } }
+            SettingSwitch(
+                "Relógio do celular",
+                "Alarmes, timer e cronômetro aparecem na ilha; o próximo alarme aparece no card",
+                s.clockAlerts
+            ) { v -> Graph.settings.update { it.copy(clockAlerts = v) } }
         }
 
         SectionCard("Fantasias de feriado") {
@@ -329,7 +339,11 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
                     )
                 }
             }
-            SettingSwitch("Abaixo da barra de status", "Logo abaixo do relógio, câmera e bateria", s.belowStatusBar) { v ->
+            SettingSwitch(
+                "Abaixo da barra de status",
+                "Logo abaixo do relógio, câmera e bateria. Em cima da barra, o toque só funciona com a Acessibilidade ativada",
+                s.belowStatusBar
+            ) { v ->
                 Graph.settings.update { it.copy(belowStatusBar = v) }
             }
             SettingSlider("Distância extra do topo", s.offsetYDp, 0..120, " dp") { v -> Graph.settings.update { it.copy(offsetYDp = v) } }
