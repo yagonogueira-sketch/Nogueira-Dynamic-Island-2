@@ -27,8 +27,14 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandPosition
 import com.seupacote.dynamicisland.data.IslandStateManager
-import com.seupacote.dynamicisland.ui.island.DynamicIslandUI
+import com.seupacote.dynamicisland.data.HostAnchor
+import com.seupacote.dynamicisland.data.IslandBackground
+import com.seupacote.dynamicisland.data.IslandHost
+import com.seupacote.dynamicisland.data.IslandMode
+import com.seupacote.dynamicisland.ui.island.IslandRoot
 import com.seupacote.dynamicisland.ui.island.IslandLayout
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -110,7 +116,7 @@ class IslandWindowController(
             setViewTreeLifecycleOwner(this@IslandWindowController)
             setViewTreeSavedStateRegistryOwner(this@IslandWindowController)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            setContent { DynamicIslandUI() }
+            setContent { IslandRoot() }
         }
         windowManager.addView(composeView, params)
         view = composeView
@@ -135,15 +141,80 @@ class IslandWindowController(
                 .map { listOf(it.position, it.offsetXDp, it.offsetYDp, it.belowStatusBar) }
                 .distinctUntilChanged()
                 .collect {
+                    if (fullscreen) return@collect // reposiciona ao fechar o card
                     val st = Graph.settings.state.value
                     applyOffsets(st.position, st.offsetXDp, st.offsetYDp, st.belowStatusBar)
                     view?.let { v -> runCatching { windowManager.updateViewLayout(v, params) } }
                 }
         }
+
+        // Card aberto: a janela ocupa a tela toda (abre suave e toque fora fecha).
+        // Ao fechar, espera a animação terminar e volta a ser só do tamanho da ilha.
+        lifecycleScope.launch {
+            IslandStateManager.mode.collectLatest { m ->
+                if (m == IslandMode.EXPANDED) enterFullscreen()
+                else if (fullscreen) {
+                    delay(520L)
+                    exitFullscreen()
+                }
+            }
+        }
+    }
+
+    private var fullscreen = false
+    private var savedFitInsets: Int? = null
+
+    private fun enterFullscreen() {
+        val v = view ?: return
+        if (fullscreen) return
+        val loc = IntArray(2)
+        v.getLocationOnScreen(loc)
+        val st = Graph.settings.state.value
+        val align = when (st.position) {
+            IslandPosition.LEFT -> -1
+            IslandPosition.RIGHT -> 1
+            IslandPosition.CENTER -> 0
+        }
+        fullscreen = true
+        IslandHost.set(HostAnchor(loc[0], loc[0] + v.width, loc[1], align))
+        params.width = WindowManager.LayoutParams.MATCH_PARENT
+        params.height = WindowManager.LayoutParams.MATCH_PARENT
+        params.gravity = Gravity.TOP or Gravity.START
+        params.x = 0
+        params.y = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            savedFitInsets = params.fitInsetsTypes
+            params.fitInsetsTypes = 0
+        }
+        // Vidro: com o card aberto, o fundo do celular fica desfocado (Android 12+, se o aparelho permitir)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && st.islandBackground != IslandBackground.SOLID) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            params.blurBehindRadius = 36
+        }
+        runCatching { windowManager.updateViewLayout(v, params) }
+    }
+
+    private fun exitFullscreen() {
+        if (!fullscreen) return
+        fullscreen = false
+        params.width = WindowManager.LayoutParams.WRAP_CONTENT
+        params.height = WindowManager.LayoutParams.WRAP_CONTENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && savedFitInsets != null) {
+            params.fitInsetsTypes = savedFitInsets!!
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            params.blurBehindRadius = 0
+        }
+        val st = Graph.settings.state.value
+        applyOffsets(st.position, st.offsetXDp, st.offsetYDp, st.belowStatusBar)
+        IslandHost.set(null)
+        view?.let { v -> runCatching { windowManager.updateViewLayout(v, params) } }
     }
 
     fun detach() {
         if (active === this) active = null
+        if (fullscreen) { fullscreen = false; IslandHost.set(null) }
         val v = view ?: return
         runCatching { context.unregisterReceiver(screenReceiver) }
         ambient.stop()
@@ -172,6 +243,12 @@ class IslandWindowController(
     /** Reposiciona ao girar a tela, dobrar/desdobrar ou mudar o tamanho da fonte. */
     private val configCallbacks = object : ComponentCallbacks {
         override fun onConfigurationChanged(newConfig: Configuration) {
+            // Girou a tela com o card aberto: fecha o card e reposiciona
+            if (fullscreen) {
+                IslandStateManager.collapse()
+                exitFullscreen()
+                return
+            }
             val st = Graph.settings.state.value
             applyOffsets(st.position, st.offsetXDp, st.offsetYDp, st.belowStatusBar)
             view?.let { v -> runCatching { windowManager.updateViewLayout(v, params) } }

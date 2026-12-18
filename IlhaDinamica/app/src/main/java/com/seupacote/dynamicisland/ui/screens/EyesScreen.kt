@@ -38,6 +38,7 @@ import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.ChristmasStyle
 import com.seupacote.dynamicisland.data.CostumePick
 import com.seupacote.dynamicisland.data.Holidays
+import com.seupacote.dynamicisland.data.IslandBackground
 import com.seupacote.dynamicisland.data.EyeSettings
 import com.seupacote.dynamicisland.data.EyeShape
 import com.seupacote.dynamicisland.data.EyeStyle
@@ -54,6 +55,11 @@ private val EyePalette = listOf(
     0xFFFF5252, 0xFFFF9100, 0xFFFFD740, 0xFF76FF03, 0xFFFFFFFF,
     // castanho, azul e verde (cores de olho)
     0xFF8D5524, 0xFF5D3A1A, 0xFF1E88E5, 0xFF0D47A1, 0xFF43A047, 0xFF1B5E20,
+)
+/** Cores da borda do card. */
+private val CardBorderPalette = listOf(
+    0xFF4CF0B0, 0xFF00E5FF, 0xFF42A5F5, 0xFF7C4DFF, 0xFFE040FB, 0xFFFF4081, 0xFFFF5252,
+    0xFFFF9100, 0xFFFFD740, 0xFF76FF03, 0xFF43A047, 0xFF8D5524, 0xFFFFFFFF, 0xFF9E9E9E,
 )
 private val EyeAccentPalette = listOf(
     0xFFE9FFF6, 0xFFFFFFFF, 0xFFB2EBF2, 0xFFE1BEE7, 0xFFFFE0B2, 0xFF7C4DFF, 0xFF00E5FF, 0xFFFFD740, 0xFF212121,
@@ -292,8 +298,34 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
             ) { v -> Graph.settings.update { it.copy(passwordReactions = v) } }
         }
 
+        SectionCard("Ilha: fundo") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IslandBackground.entries.forEach { b ->
+                    FilterChip(
+                        selected = s.islandBackground == b,
+                        onClick = { Graph.settings.update { it.copy(islandBackground = b) } },
+                        label = { Text(b.label) }
+                    )
+                }
+            }
+            Text(
+                "Vidro: fundo transparente e fosco, só os olhos ficam com cor. Com o card aberto, o fundo do celular fica desfocado (Android 12+, se o aparelho permitir).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        SectionCard("Card: borda") {
+            SettingSwitch("Borda no card aberto", null, s.cardBorder) { v -> Graph.settings.update { it.copy(cardBorder = v) } }
+            if (s.cardBorder) {
+                ColorSwatches("Cor da borda", CardBorderPalette, s.cardBorderColor) { c -> Graph.settings.update { it.copy(cardBorderColor = c) } }
+                SettingSlider("Espessura", s.cardBorderWidthDp, 1..5, " dp") { v -> Graph.settings.update { it.copy(cardBorderWidthDp = v) } }
+            }
+        }
+
         SectionCard("Ilha: cores") {
-            ColorSwatches("Fundo", IslandBgPalette, s.islandColor) { c -> Graph.settings.update { it.copy(islandColor = c) } }
+            if (s.islandBackground == IslandBackground.SOLID) {
+                ColorSwatches("Fundo", IslandBgPalette, s.islandColor) { c -> Graph.settings.update { it.copy(islandColor = c) } }
+            }
             ColorSwatches("Destaque", AccentPalette, s.accentColor) { c -> Graph.settings.update { it.copy(accentColor = c) } }
             ColorSwatches("Texto", TextPalette, s.textColor) { c -> Graph.settings.update { it.copy(textColor = c) } }
             SettingSwitch("Borda brilhante", null, s.outlineGlow) { v -> Graph.settings.update { it.copy(outlineGlow = v) } }

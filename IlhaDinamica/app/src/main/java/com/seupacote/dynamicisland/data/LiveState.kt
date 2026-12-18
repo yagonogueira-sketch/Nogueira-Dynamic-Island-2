@@ -308,3 +308,18 @@ object ClockState {
         _nextAlarm.value = runCatching { am.nextAlarmClock?.triggerTime }.getOrNull()
     }
 }
+
+// ------------------------------------------------------------------
+// Janela da ilha: enquanto o card está aberto ela ocupa a tela toda
+// (animação suave, sem redimensionar a janela a cada quadro, e toque fora fecha)
+// ------------------------------------------------------------------
+
+/** Onde a ilha estava na tela (px) antes de a janela crescer. align: -1 esquerda, 0 centro, 1 direita. */
+data class HostAnchor(val left: Int, val right: Int, val top: Int, val align: Int)
+
+object IslandHost {
+    private val _anchor = MutableStateFlow<HostAnchor?>(null)
+    val anchor: StateFlow<HostAnchor?> = _anchor.asStateFlow()
+
+    fun set(a: HostAnchor?) { _anchor.value = a }
+}

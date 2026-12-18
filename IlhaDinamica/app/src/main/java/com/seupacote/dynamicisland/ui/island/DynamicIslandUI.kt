@@ -1,6 +1,23 @@
 package com.seupacote.dynamicisland.ui.island
 
 import android.app.KeyguardManager
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.IntOffset
+import com.seupacote.dynamicisland.data.IslandBackground
+import com.seupacote.dynamicisland.data.IslandHost
+import kotlin.math.roundToInt
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -282,16 +299,77 @@ fun DynamicIslandUI() {
                 greeting.orEmpty(),
                 color = Color(settings.accentColor),
                 fontSize = dims.sp(15f),
+                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.35f), blurRadius = 6f)),
                 fontWeight = FontWeight.Black,
                 letterSpacing = 3.sp,
                 modifier = Modifier
                     .padding(horizontal = IslandLayout.OVERFLOW_DP.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color(settings.islandColor).copy(alpha = 0.92f))
+                    .islandSurface(settings.islandBackground, Color(settings.islandColor).copy(alpha = 0.92f))
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             )
         }
     }
+}
+
+/**
+ * Raiz da janela da ilha. Normalmente a janela tem o tamanho da ilha; com o card aberto
+ * ela ocupa a tela toda (o card anima sem a janela ser redimensionada a cada quadro)
+ * e um toque fora do card fecha.
+ */
+@Composable
+fun IslandRoot() {
+    val anchor by IslandHost.anchor.collectAsStateWithLifecycle()
+    var origin by remember { mutableStateOf(IntOffset.Zero) }
+    val a = anchor
+    val modifier = if (a != null) {
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { c ->
+                val p = c.positionOnScreen()
+                val o = IntOffset(p.x.roundToInt(), p.y.roundToInt())
+                if (o != origin) origin = o
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val up = waitForUpOrCancellation()
+                    // Ninguém da ilha tratou o toque: foi fora do card
+                    if (up != null && !up.isConsumed) IslandStateManager.collapse()
+                }
+            }
+    } else Modifier
+    Layout(content = { DynamicIslandUI() }, modifier = modifier) { measurables, constraints ->
+        val p = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        if (a == null) {
+            layout(p.width, p.height) { p.place(0, 0) }
+        } else {
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                val left = when (a.align) {
+                    -1 -> a.left
+                    1 -> a.right - p.width
+                    else -> (a.left + a.right) / 2 - p.width / 2
+                } - origin.x
+                val maxX = (constraints.maxWidth - p.width).coerceAtLeast(0)
+                p.place(left.coerceIn(0, maxX), a.top - origin.y)
+            }
+        }
+    }
+}
+
+/** Fundo da ilha: cor sólida ou vidro (transparente e fosco, só os olhos ficam coloridos). */
+private fun Modifier.islandSurface(bg: IslandBackground, solid: Color): Modifier = when (bg) {
+    IslandBackground.SOLID -> background(solid)
+    IslandBackground.GLASS -> background(
+        Brush.verticalGradient(listOf(Color(0x7A2A2E38), Color(0x8C0E1016)))
+    ).background(
+        Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.Transparent)
+    )
+    IslandBackground.GLASS_LIGHT -> background(
+        Brush.verticalGradient(listOf(Color(0x99FFFFFF), Color(0x73E8ECF2)))
+    ).background(
+        Brush.verticalGradient(0f to Color.White.copy(alpha = 0.35f), 0.5f to Color.Transparent)
+    )
 }
 
 /** Tamanho e posição dos olhos em cada modo (eles "viajam" suavemente entre os modos). */
@@ -317,11 +395,15 @@ private fun IslandSurface(
     ambience: Ambience,
 ) {
     val context = LocalContext.current
+    val lightGlass = settings.islandBackground == IslandBackground.GLASS_LIGHT
+    val glass = settings.islandBackground != IslandBackground.SOLID
+    val textColor = if (lightGlass) Color(0xFF15171C) else Color(settings.textColor)
     val colors = IslandColors(
-        bg = Color(settings.islandColor),
+        // no vidro, "bg" é só a cor de contraste dos botões em destaque
+        bg = if (glass) Color(0xFF15171C) else Color(settings.islandColor),
         accent = Color(settings.accentColor),
-        text = Color(settings.textColor),
-        subtle = Color(settings.textColor).copy(alpha = 0.65f),
+        text = textColor,
+        subtle = textColor.copy(alpha = 0.65f),
     )
     val tick = reaction.tick
     val motionGaze by MotionState.gaze.collectAsStateWithLifecycle()
@@ -357,7 +439,8 @@ private fun IslandSurface(
         else -> motionGaze
     }
 
-    val bouncy = spring<Dp>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
+    // Mola suave (sem "quicar" demais) para o card abrir e fechar de forma fluida
+    val bouncy = spring<Dp>(dampingRatio = 0.82f, stiffness = 380f)
     val corner by animateDpAsState(
         targetValue = when (mode) {
             IslandMode.COLLAPSED -> pillH / 2
@@ -481,7 +564,10 @@ private fun IslandSurface(
                             } while (ev.changes.any { it.pressed })
                         }
                         // Toque simples (se nenhum botão de dentro já tratou)
-                        upChange != null -> if (!upChange!!.isConsumed) onTap()
+                        upChange != null -> if (!upChange!!.isConsumed) {
+                            upChange!!.consume()
+                            onTap()
+                        }
                         // Arrastar para baixo abre, para cima fecha
                         dragging -> {
                             while (true) {
@@ -505,12 +591,24 @@ private fun IslandSurface(
                 bottom = IslandLayout.OVERFLOW_BOTTOM_DP.dp
             )
     ) {
+        // Borda: a do card aberto é personalizável (cor e espessura)
+        val cardBorderOn = mode == IslandMode.EXPANDED && settings.cardBorder
+        val borderColor by animateColorAsState(
+            when {
+                cardBorderOn -> Color(settings.cardBorderColor)
+                borderAlpha > 0f -> colors.accent.copy(alpha = borderAlpha)
+                glass -> Color.White.copy(alpha = if (lightGlass) 0.55f else 0.28f)
+                else -> Color.Transparent
+            },
+            tween(350), label = "borderColor"
+        )
+        val borderWidth by animateDpAsState(if (cardBorderOn) settings.cardBorderWidthDp.coerceIn(1, 5).dp else 1.dp, tween(350), label = "borderW")
         Box(
             modifier = Modifier
-                .border(1.dp, colors.accent.copy(alpha = borderAlpha), shape)
+                .border(borderWidth, borderColor, shape)
                 .onSizeChanged { islandWidthPx = it.width }
                 .clip(shape)
-                .background(colors.bg),
+                .islandSurface(settings.islandBackground, Color(settings.islandColor)),
             contentAlignment = Alignment.Center
         ) {
             // Fundos: imagem escolhida e efeitos animados
@@ -534,9 +632,15 @@ private fun IslandSurface(
             AnimatedContent(
                 targetState = mode,
                 transitionSpec = {
-                    (fadeIn(tween(180, delayMillis = 100)) + scaleIn(tween(240, delayMillis = 100), initialScale = 0.95f))
-                        .togetherWith(fadeOut(tween(80)))
-                        .using(SizeTransform(clip = true) { _, _ -> spring(dampingRatio = 0.75f, stiffness = 420f) })
+                    // O conteúdo novo aparece enquanto a ilha cresce (a partir de cima, como a ilha do iPhone)
+                    val top = TransformOrigin(0.5f, 0f)
+                    (fadeIn(tween(260, delayMillis = 70, easing = LinearOutSlowInEasing)) +
+                        scaleIn(tween(340, delayMillis = 40, easing = FastOutSlowInEasing), initialScale = 0.9f, transformOrigin = top))
+                        .togetherWith(
+                            fadeOut(tween(110, easing = FastOutLinearInEasing)) +
+                                scaleOut(tween(180), targetScale = 0.94f, transformOrigin = top)
+                        )
+                        .using(SizeTransform(clip = true) { _, _ -> spring(dampingRatio = 0.82f, stiffness = 380f) })
                 },
                 label = "island"
             ) { m ->

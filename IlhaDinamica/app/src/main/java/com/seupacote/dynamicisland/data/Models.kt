@@ -80,6 +80,12 @@ enum class EyeStyle(val label: String, val rotates: Boolean) {
     EXPRESSIVE("Expressivo", false),
 }
 
+/** Fundo da ilha: cor sólida ou vidro (transparente, fosco). */
+@Serializable
+enum class IslandBackground(val label: String) {
+    SOLID("Cor sólida"), GLASS("Vidro escuro"), GLASS_LIGHT("Vidro claro"),
+}
+
 /** Fantasia/chapéu da ilha. */
 @Serializable
 enum class Costume(val label: String, val hat: Boolean, val corner: Boolean) {
@@ -220,6 +226,11 @@ data class IslandSettings(
     val claudeModel: String = "claude-sonnet-5-5",
     val assistantName: String = "Ilha",
     // Fundo da ilha
+    val islandBackground: IslandBackground = IslandBackground.SOLID,
+    /** Borda do card aberto. */
+    val cardBorder: Boolean = true,
+    val cardBorderColor: Long = 0xFF4CF0B0,
+    val cardBorderWidthDp: Int = 2,
     /** Imagem escolhida para o fundo da ilha (cópia na pasta do app). */
     val islandBgPath: String? = null,
     val islandBgAlpha: Float = 0.55f,
