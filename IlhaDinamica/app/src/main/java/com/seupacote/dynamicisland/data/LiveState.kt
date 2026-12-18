@@ -334,6 +334,10 @@ object IslandHost {
 // ------------------------------------------------------------------
 
 object BatteryState {
+    /** Temperatura da bateria em °C (última leitura). */
+    @Volatile
+    var tempC: Float = 0f
+
     private val _low = MutableStateFlow(false)
     /** Bateria fraca (15% ou menos) e fora da tomada: a ilha fica sonolenta. */
     val low: StateFlow<Boolean> = _low.asStateFlow()
@@ -412,4 +416,19 @@ object FaceScanState {
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
     fun set(on: Boolean) { if (_scanning.value != on) _scanning.value = on }
+}
+
+// ------------------------------------------------------------------
+// Saúde do aparelho: muito quente, pouca memória ou travando → alerta vermelho
+// ------------------------------------------------------------------
+
+enum class HealthIssue(val label: String) { HOT("Quente"), MEMORY("Memória cheia"), LAG("Travando") }
+
+data class HealthAlert(val issue: HealthIssue, val detail: String)
+
+object DeviceHealth {
+    private val _alert = MutableStateFlow<HealthAlert?>(null)
+    val alert: StateFlow<HealthAlert?> = _alert.asStateFlow()
+
+    fun set(a: HealthAlert?) { if (_alert.value != a) _alert.value = a }
 }

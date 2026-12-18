@@ -73,6 +73,8 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
                     val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                     val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
                     if (level >= 0) com.seupacote.dynamicisland.data.BatteryState.update(level * 100 / scale, charging)
+                    val temp = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+                    if (temp > 0) com.seupacote.dynamicisland.data.BatteryState.tempC = temp / 10f
                     MoodState.setCharging(charging)
                 }
                 // Ligação tocando (precisa da permissão "Ligações")

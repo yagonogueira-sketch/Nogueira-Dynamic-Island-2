@@ -68,6 +68,14 @@ class IslandWatchers(private val context: Context) : SensorEventListener {
                 checkFocus()
                 if (tick % 30 == 0) checkCalendar(now)
                 if (tick % 15 == 3) checkMood(now)
+                // Atraso do próprio relógio: se o celular está travando, o "1 segundo" demora bem mais
+                val up = android.os.SystemClock.uptimeMillis()
+                if (lastTickAt > 0 && power.isInteractive) {
+                    lags.addLast(up - lastTickAt - 1_000L)
+                    while (lags.size > 10) lags.removeFirst()
+                }
+                lastTickAt = up
+                if (tick % 5 == 2) checkHealth(now)
                 if (tick % 60 == 30) ClockState.refresh(context)
                 if (tick % 1800 == 40 && power.isInteractive) Graph.appScope.launch { WeatherState.refresh(context) }
                 if (tick % 5 == 1) MoodState.setAudio(runCatching { audio.isMusicActive }.getOrDefault(false))
@@ -109,6 +117,48 @@ class IslandWatchers(private val context: Context) : SensorEventListener {
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private var stressWarned = false
+    private var lastTickAt = 0L
+    private val lags = ArrayDeque<Long>()
+    private var lastBadAt = 0L
+    private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+
+    /**
+     * Saúde do aparelho (a cada 5 s com a tela ligada):
+     *  - quente: estado térmico do sistema "grave" ou bateria a 43 °C ou mais
+     *  - memória: o sistema avisa memória baixa ou sobra menos de 10%
+     *  - travando: o relógio do app atrasou mais de 0,25 s em 4 dos últimos 10 segundos
+     *    (sinal de CPU no limite; o Android não deixa ler o uso de CPU de outros apps)
+     */
+    private fun checkHealth(now: Long) {
+        val s = Graph.settings.state.value
+        if (!s.deviceAlerts || !power.isInteractive) {
+            com.seupacote.dynamicisland.data.DeviceHealth.set(null)
+            return
+        }
+        val temp = com.seupacote.dynamicisland.data.BatteryState.tempC
+        val thermal = if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else 0
+        val mem = android.app.ActivityManager.MemoryInfo().also { runCatching { activityManager.getMemoryInfo(it) } }
+        val freePct = if (mem.totalMem > 0) mem.availMem * 100 / mem.totalMem else 100
+        val lagging = lags.count { it > 250 } >= 4
+        val alert = when {
+            (Build.VERSION.SDK_INT >= 29 && thermal >= PowerManager.THERMAL_STATUS_SEVERE) || temp >= 43f ->
+                com.seupacote.dynamicisland.data.HealthAlert(com.seupacote.dynamicisland.data.HealthIssue.HOT, if (temp > 0f) "${temp.toInt()}°C" else "Quente")
+            mem.lowMemory || freePct < 10 ->
+                com.seupacote.dynamicisland.data.HealthAlert(com.seupacote.dynamicisland.data.HealthIssue.MEMORY, "Memória $freePct%")
+            lagging ->
+                com.seupacote.dynamicisland.data.HealthAlert(com.seupacote.dynamicisland.data.HealthIssue.LAG, "Travando")
+            else -> null
+        }
+        val cur = com.seupacote.dynamicisland.data.DeviceHealth.alert.value
+        if (alert != null) {
+            lastBadAt = now
+            if (cur == null) IslandStateManager.react(AnimKind.ALERT)
+            com.seupacote.dynamicisland.data.DeviceHealth.set(alert)
+        } else if (cur != null && now - lastBadAt > 20_000L) {
+            // só sai do alerta depois de 20 s normal
+            com.seupacote.dynamicisland.data.DeviceHealth.set(null)
+        }
+    }
 
     /**
      * Horário: das 21h às 6h59 os olhos vão ficando sonolentos.

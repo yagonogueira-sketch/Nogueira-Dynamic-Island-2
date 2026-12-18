@@ -34,6 +34,7 @@ import com.seupacote.dynamicisland.data.IslandHost
 import com.seupacote.dynamicisland.data.IslandMode
 import com.seupacote.dynamicisland.ui.island.IslandRoot
 import com.seupacote.dynamicisland.ui.island.IslandLayout
+import com.seupacote.dynamicisland.ui.island.islandScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -168,61 +169,107 @@ class IslandWindowController(
         // Ao fechar, espera a animação terminar e volta a ser só do tamanho da ilha.
         lifecycleScope.launch {
             IslandStateManager.mode.collectLatest { m ->
-                if (m == IslandMode.EXPANDED) enterFullscreen()
-                else if (fullscreen) {
-                    delay(520L)
-                    exitFullscreen()
+                when (m) {
+                    IslandMode.EXPANDED -> enterHost(HostMode.FULL)
+                    // Aviso (mensagem, reunião, bem-estar, pesquisa, download...): a janela já cresce
+                    // até o tamanho máximo do aviso antes de animar, então ele abre sem trancos
+                    IslandMode.NOTIFICATION_PEEK -> if (host == HostMode.NONE) enterHost(HostMode.PEEK)
+                    IslandMode.COLLAPSED -> if (host != HostMode.NONE) {
+                        delay(520L)
+                        exitFullscreen()
+                    }
                 }
             }
         }
     }
 
-    private var fullscreen = false
+    /** NONE: janela do tamanho da ilha · PEEK: área fixa do aviso · FULL: tela toda (card aberto). */
+    private enum class HostMode { NONE, PEEK, FULL }
+
+    private var host = HostMode.NONE
+    private val fullscreen: Boolean get() = host != HostMode.NONE
     private var savedFitInsets: Int? = null
 
-    private fun enterFullscreen() {
+    private fun enterHost(mode: HostMode) {
         val v = view ?: return
-        if (fullscreen) return
-        val loc = IntArray(2)
-        v.getLocationOnScreen(loc)
+        if (host == mode) return
         val st = Graph.settings.state.value
-        val align = when (st.position) {
-            IslandPosition.LEFT -> -1
-            IslandPosition.RIGHT -> 1
-            IslandPosition.CENTER -> 0
-        }
-        fullscreen = true
-        IslandHost.set(HostAnchor(loc[0], loc[0] + v.width, loc[1], align))
-        params.width = WindowManager.LayoutParams.MATCH_PARENT
-        params.height = WindowManager.LayoutParams.MATCH_PARENT
-        params.gravity = Gravity.TOP or Gravity.START
-        params.x = 0
-        params.y = 0
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            savedFitInsets = params.fitInsetsTypes
-            params.fitInsetsTypes = 0
-        }
-        // Vidro: com o card aberto, o fundo do celular fica desfocado na porcentagem escolhida.
-        // Android 12+ com desfoque ativo no aparelho: desfoque de verdade; senão, escurece o fundo.
-        val pct = st.glassBlurPercent.coerceIn(0, 100)
-        if (st.islandBackground != IslandBackground.SOLID && pct > 0) {
-            val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
-            if (canBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND or WindowManager.LayoutParams.FLAG_DIM_BEHIND
-                params.blurBehindRadius = (pct * 1.5f * context.resources.displayMetrics.density / 2.6f).toInt().coerceAtLeast(1)
-                params.dimAmount = 0.12f * pct / 100f
-            } else {
-                params.flags = params.flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
-                params.dimAmount = 0.6f * pct / 100f
+        // Guarda onde a ilha está na tela (só quando a janela ainda é do tamanho da ilha)
+        if (host == HostMode.NONE || IslandHost.anchor.value == null) {
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            val align = when (st.position) {
+                IslandPosition.LEFT -> -1
+                IslandPosition.RIGHT -> 1
+                IslandPosition.CENTER -> 0
             }
+            IslandHost.set(HostAnchor(loc[0], loc[0] + v.width, loc[1], align))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                savedFitInsets = params.fitInsetsTypes
+                params.fitInsetsTypes = 0
+            }
+        }
+        val a = IslandHost.anchor.value ?: return
+        host = mode
+        params.gravity = Gravity.TOP or Gravity.START
+        clearBlur()
+        if (mode == HostMode.FULL) {
+            params.width = WindowManager.LayoutParams.MATCH_PARENT
+            params.height = WindowManager.LayoutParams.MATCH_PARENT
+            params.x = 0
+            params.y = 0
+            applyBlur(st)
+        } else {
+            // Área fixa do aviso: largura do aviso e altura máxima dele
+            val dm = context.resources.displayMetrics
+            val density = dm.density
+            val cfg = context.resources.configuration
+            val scale = islandScale(st, cfg.smallestScreenWidthDp)
+            val screenW = dm.widthPixels
+            val margin = ((IslandLayout.OVERFLOW_DP + 6) * 2 * density).roundToInt()
+            val peekW = minOf(st.peekWidthDp * scale * density, screenW - 24 * density).roundToInt() + margin
+            val w = maxOf(peekW, a.right - a.left).coerceAtMost(screenW)
+            val x = when (a.align) {
+                -1 -> a.left
+                1 -> a.right - w
+                else -> (a.left + a.right) / 2 - w / 2
+            }
+            params.width = w
+            params.height = ((IslandLayout.OVERFLOW_TOP_DP + IslandLayout.OVERFLOW_BOTTOM_DP + 230 * scale) * density).roundToInt()
+            params.x = x.coerceIn(0, (screenW - w).coerceAtLeast(0))
+            params.y = a.top.coerceAtLeast(0)
         }
         runCatching { windowManager.updateViewLayout(v, params) }
     }
 
+    private fun clearBlur() {
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+        params.dimAmount = 0f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            params.blurBehindRadius = 0
+        }
+    }
+
+    /** Vidro: com o card aberto, o fundo fica desfocado na porcentagem escolhida (ou escurece, se o aparelho não desfocar). */
+    private fun applyBlur(st: com.seupacote.dynamicisland.data.IslandSettings) {
+        val pct = st.glassBlurPercent.coerceIn(0, 100)
+        if (st.islandBackground == IslandBackground.SOLID || pct == 0) return
+        val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            runCatching { windowManager.isCrossWindowBlurEnabled }.getOrDefault(false)
+        if (canBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND or WindowManager.LayoutParams.FLAG_DIM_BEHIND
+            params.blurBehindRadius = (pct * 1.5f * context.resources.displayMetrics.density / 2.6f).toInt().coerceAtLeast(1)
+            params.dimAmount = 0.12f * pct / 100f
+        } else {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
+            params.dimAmount = 0.6f * pct / 100f
+        }
+    }
+
     private fun exitFullscreen() {
         if (!fullscreen) return
-        fullscreen = false
+        host = HostMode.NONE
         params.width = WindowManager.LayoutParams.WRAP_CONTENT
         params.height = WindowManager.LayoutParams.WRAP_CONTENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && savedFitInsets != null) {
@@ -242,7 +289,7 @@ class IslandWindowController(
 
     fun detach() {
         if (active === this) active = null
-        if (fullscreen) { fullscreen = false; IslandHost.set(null) }
+        if (fullscreen) { host = HostMode.NONE; IslandHost.set(null) }
         val v = view ?: return
         runCatching { context.unregisterReceiver(screenReceiver) }
         ambient.stop()

@@ -76,6 +76,9 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Pause
@@ -134,7 +137,10 @@ import com.seupacote.dynamicisland.data.AlarmState
 import com.seupacote.dynamicisland.data.BatteryState
 import com.seupacote.dynamicisland.data.CallState
 import com.seupacote.dynamicisland.data.CalendarState
+import com.seupacote.dynamicisland.data.DeviceHealth
 import com.seupacote.dynamicisland.data.DeviceType
+import com.seupacote.dynamicisland.data.HealthAlert
+import com.seupacote.dynamicisland.data.HealthIssue
 import com.seupacote.dynamicisland.data.FaceScanState
 import com.seupacote.dynamicisland.data.NavInfo
 import com.seupacote.dynamicisland.data.NavState
@@ -198,7 +204,7 @@ private val MatrixGreen = Color(0xFF00FF66)
 private data class IslandColors(val bg: Color, val accent: Color, val text: Color, val subtle: Color)
 
 /** O que está "ao vivo" na ilha. */
-private enum class Live { NONE, CALL, DOWNLOAD, NAV, HOUR, WEATHER, FOCUS, VIDEO, MUSIC }
+private enum class Live { NONE, CALL, ALERT, DOWNLOAD, NAV, HOUR, WEATHER, FOCUS, VIDEO, MUSIC }
 
 /** Tudo que muda o "clima" da ilha: humor, fantasia, carregador, ligação, GPS, hora, tempo. */
 private data class Ambience(
@@ -211,12 +217,25 @@ private data class Ambience(
     val dream: Boolean = false,
     /** Muito enjoado: vomitando códigos. */
     val vomit: Boolean = false,
+    /** Aparelho quente, sem memória ou travando: alerta vermelho. */
+    val health: HealthAlert? = null,
     val call: RingInfo? = null,
     val nav: NavInfo? = null,
     val weather: WeatherInfo? = null,
     val hourText: String? = null,
     val events: List<CalEvent> = emptyList(),
 )
+
+/** Escala da ilha: sempre se adapta à tela; celular ou tablet conforme a escolha. */
+fun islandScale(settings: IslandSettings, sw: Int): Float {
+    val phoneScale = (sw / 393f).coerceIn(0.85f, 1.15f)
+    val tabletScale = (sw / 600f * 1.25f).coerceIn(1.15f, 1.5f)
+    return when (settings.deviceType) {
+        DeviceType.AUTO -> if (sw >= 600) tabletScale else phoneScale
+        DeviceType.PHONE -> phoneScale
+        DeviceType.TABLET -> tabletScale
+    }
+}
 
 /** Medidas da ilha já ajustadas ao tamanho da tela. */
 private class Dims(s: IslandSettings, val scale: Float, screenWidth: Dp) {
@@ -255,6 +274,7 @@ fun DynamicIslandUI() {
     val weatherFlash by WeatherState.flash.collectAsStateWithLifecycle()
     val faceScan by FaceScanState.scanning.collectAsStateWithLifecycle()
     val vomiting by MoodState.vomiting.collectAsStateWithLifecycle()
+    val health by DeviceHealth.alert.collectAsStateWithLifecycle()
 
     // Relógio de minuto em minuto (horário e feriados)
     val minute by produceState(System.currentTimeMillis()) {
@@ -288,14 +308,7 @@ fun DynamicIslandUI() {
 
     // Sempre se adapta ao aparelho; dá para escolher o tamanho de celular ou de tablet
     val config = LocalConfiguration.current
-    val sw = config.smallestScreenWidthDp
-    val phoneScale = (sw / 393f).coerceIn(0.85f, 1.15f)
-    val tabletScale = (sw / 600f * 1.25f).coerceIn(1.15f, 1.5f)
-    val scale = when (settings.deviceType) {
-        DeviceType.AUTO -> if (sw >= 600) tabletScale else phoneScale
-        DeviceType.PHONE -> phoneScale
-        DeviceType.TABLET -> tabletScale
-    }
+    val scale = islandScale(settings, config.smallestScreenWidthDp)
     val dims = Dims(settings, scale, config.screenWidthDp.dp)
 
     // Na tela bloqueada fica só a pílula com os olhos (nada de notificação)
@@ -311,6 +324,7 @@ fun DynamicIslandUI() {
     val live = when {
         ringing != null -> Live.CALL
         locked -> Live.NONE
+        health != null && settings.deviceAlerts -> Live.ALERT
         download != null && settings.downloadProgress -> Live.DOWNLOAD
         nav != null && settings.navigationEnabled -> Live.NAV
         hourText != null -> Live.HOUR
@@ -333,6 +347,7 @@ fun DynamicIslandUI() {
             vibing = live == Live.MUSIC,
             scared = when {
                 alarmRinging -> 1f
+                live == Live.ALERT -> 0.5f
                 ringing != null -> if (callAge < 12_000L) 1f else 0.3f
                 else -> 0f
             },
@@ -344,6 +359,7 @@ fun DynamicIslandUI() {
         charging = charging && settings.chargingEffect,
         shake = ringing != null || alarmRinging,
         vomit = vomiting && !locked && ringing == null,
+        health = health?.takeIf { settings.deviceAlerts },
         dream = !vomiting && effSleepy > 0.3f && live == Live.NONE && !scanning && ringing == null && !alarmRinging,
         call = ringing,
         nav = nav,
@@ -528,7 +544,9 @@ private fun IslandSurface(
 
     // Foco: olhos vermelhos
     val focusing = focus.running && focus.mode == FocusMode.FOCUS && settings.focusRedEyes
-    val eyes = if (focusing) settings.eyes.copy(irisColor = 0xFFFF1744, accentColor = 0xFFFFCDD2) else settings.eyes
+    // Alerta vermelho (quente, memória, travando) também deixa os olhos vermelhos
+    val redAlert = live == Live.ALERT
+    val eyes = if (focusing || redAlert) settings.eyes.copy(irisColor = 0xFFFF1744, accentColor = 0xFFFFCDD2) else settings.eyes
 
     val gaze = when {
         locked -> Offset.Zero
@@ -582,7 +600,7 @@ private fun IslandSurface(
     val showChargeMatrix = ambience.charging && !locked && !showMatrix
     val showGhosts = costume == Costume.HALLOWEEN && !locked
     val showConfetti = costume == Costume.CARNIVAL && !locked && !showMatrix
-    val clock = rememberClock(showNotes || showMatrix || showChargeMatrix || showGhosts || showConfetti || ambience.shake || ambience.dream || ambience.vomit)
+    val clock = rememberClock(showNotes || showMatrix || showChargeMatrix || showGhosts || showConfetti || ambience.shake || ambience.dream || ambience.vomit || live == Live.ALERT)
     val time = { clock.value }
 
     // Halloween: os olhos se fecham quando o fantasma passa na frente deles
@@ -730,6 +748,7 @@ private fun IslandSurface(
             if (showGhosts) GhostsBackground(time, Modifier.matchParentSize())
             if (showNotes) MusicNotesBackground(colors.accent, time, Modifier.matchParentSize())
             if (showMatrix) MatrixBackground(MatrixGreen, 9.dp * d.scale, time, Modifier.matchParentSize())
+            if (live == Live.ALERT) RedAlertGlow(corner, time, Modifier.matchParentSize())
 
             // Enfeite de canto (abóbora, máscara): na pílula fica no espaço da direita, nos cards no canto de cima
             if (costume.corner && !locked) {
@@ -869,6 +888,20 @@ private fun Collapsed(
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 96.dp * d.scale)
                     )
                 }
+            }
+            // Alerta vermelho: ícone + o que está errado (temperatura, memória, travando)
+            Live.ALERT -> Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val a = ex.health
+                Icon(
+                    when (a?.issue) {
+                        HealthIssue.HOT -> Icons.Rounded.Thermostat
+                        HealthIssue.MEMORY -> Icons.Rounded.Memory
+                        else -> Icons.Rounded.Speed
+                    },
+                    null, tint = Color(0xFFFF1744), modifier = Modifier.size(h - 14.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(a?.detail.orEmpty(), color = Color(0xFFFF5252), fontSize = d.sp(12f), fontWeight = FontWeight.Bold, maxLines = 1)
             }
             // GPS em rota: seta, distância e instrução
             Live.NAV -> Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

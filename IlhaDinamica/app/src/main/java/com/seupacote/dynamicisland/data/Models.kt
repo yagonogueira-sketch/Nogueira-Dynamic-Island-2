@@ -313,6 +313,8 @@ data class IslandSettings(
     val hourChime: Boolean = true,
     val lowBatterySleepy: Boolean = true,
     val faceScanEyes: Boolean = true,
+    /** Alerta vermelho quando o aparelho está muito quente, sem memória ou travando. */
+    val deviceAlerts: Boolean = true,
 
     // Relógio do celular: alarmes, timer e cronômetro aparecem na ilha
     val clockAlerts: Boolean = true,

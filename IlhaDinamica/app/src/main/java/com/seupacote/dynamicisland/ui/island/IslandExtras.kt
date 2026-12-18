@@ -169,6 +169,31 @@ fun CodeVomit(time: () -> Float, modifier: Modifier = Modifier) {
 }
 
 // ------------------------------------------------------------------
+// Alerta vermelho: brilho vermelho pulsando dentro da ilha
+// ------------------------------------------------------------------
+
+@Composable
+fun RedAlertGlow(corner: androidx.compose.ui.unit.Dp, time: () -> Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val pulse = (sin(time() * 5f) + 1f) / 2f
+        val red = Color(0xFFFF1744)
+        drawRect(
+            androidx.compose.ui.graphics.Brush.radialGradient(
+                listOf(red.copy(alpha = 0.1f + 0.2f * pulse), Color.Transparent),
+                center = Offset(size.width / 2f, size.height / 2f), radius = size.maxDimension * 0.7f
+            )
+        )
+        val stroke = 2.5.dp.toPx()
+        val r = corner.toPx().coerceAtMost(size.minDimension / 2f)
+        drawRoundRect(
+            red, topLeft = Offset(stroke / 2f, stroke / 2f), size = Size(size.width - stroke, size.height - stroke),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r), alpha = 0.45f + 0.55f * pulse,
+            style = Stroke(width = stroke)
+        )
+    }
+}
+
+// ------------------------------------------------------------------
 // Ícones do tempo (desenhados): sol, sol com nuvem, nuvem com raio; lua, lua com nuvem, lua com nuvem e raio
 // ------------------------------------------------------------------
 
