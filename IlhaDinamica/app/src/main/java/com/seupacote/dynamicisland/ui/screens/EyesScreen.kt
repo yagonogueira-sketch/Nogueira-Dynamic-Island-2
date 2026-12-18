@@ -302,7 +302,7 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
             }
             SettingSwitch(
                 "Alerta vermelho do aparelho",
-                "A ilha fica vermelha quando o celular está muito quente, sem memória ou travando",
+                "A ilha fica vermelha quando o celular está muito quente, sem memória, travando ou com a bateria abaixo de 10%. Carregando acima de 85% ela fica verde",
                 s.deviceAlerts
             ) { v -> Graph.settings.update { it.copy(deviceAlerts = v) } }
             SettingSwitch("Leitura facial", "Ao ligar a tela bloqueada, os olhos ficam fixos e verdes enquanto o sistema lê o rosto", s.faceScanEyes) { v ->

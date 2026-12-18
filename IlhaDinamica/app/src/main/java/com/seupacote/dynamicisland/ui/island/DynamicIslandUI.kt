@@ -77,6 +77,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Navigation
@@ -204,7 +206,9 @@ private val MatrixGreen = Color(0xFF00FF66)
 private data class IslandColors(val bg: Color, val accent: Color, val text: Color, val subtle: Color)
 
 /** O que está "ao vivo" na ilha. */
-private enum class Live { NONE, CALL, ALERT, DOWNLOAD, NAV, HOUR, WEATHER, FOCUS, VIDEO, MUSIC }
+private enum class Live { NONE, CALL, ALERT, DOWNLOAD, NAV, HOUR, WEATHER, FOCUS, VIDEO, MUSIC, CHARGED }
+
+private val ChargedGreen = Color(0xFF00E676)
 
 /** Tudo que muda o "clima" da ilha: humor, fantasia, carregador, ligação, GPS, hora, tempo. */
 private data class Ambience(
@@ -217,8 +221,11 @@ private data class Ambience(
     val dream: Boolean = false,
     /** Muito enjoado: vomitando códigos. */
     val vomit: Boolean = false,
-    /** Aparelho quente, sem memória ou travando: alerta vermelho. */
+    /** Aparelho quente, sem memória, travando ou bateria abaixo de 10%: alerta vermelho. */
     val health: HealthAlert? = null,
+    /** Carregando acima de 85%: a ilha fica verde. */
+    val chargedGreen: Boolean = false,
+    val batteryLevel: Int = -1,
     val call: RingInfo? = null,
     val nav: NavInfo? = null,
     val weather: WeatherInfo? = null,
@@ -274,7 +281,15 @@ fun DynamicIslandUI() {
     val weatherFlash by WeatherState.flash.collectAsStateWithLifecycle()
     val faceScan by FaceScanState.scanning.collectAsStateWithLifecycle()
     val vomiting by MoodState.vomiting.collectAsStateWithLifecycle()
-    val health by DeviceHealth.alert.collectAsStateWithLifecycle()
+    val deviceHealth by DeviceHealth.alert.collectAsStateWithLifecycle()
+    val batteryLevel by BatteryState.level.collectAsStateWithLifecycle()
+    val batteryCharging by BatteryState.charging.collectAsStateWithLifecycle()
+    // Abaixo de 10%: alerta (carregando, volta ao normal quando passa de 10%)
+    val batteryAlert = settings.deviceAlerts && batteryLevel in 0..9
+    val health = if (batteryAlert) HealthAlert(HealthIssue.BATTERY, "$batteryLevel%") else deviceHealth?.takeIf { settings.deviceAlerts }
+    // Carregando acima de 85%: a ilha fica verde
+    val chargedGreen = batteryCharging && batteryLevel > 85 && !batteryAlert
+    LaunchedEffect(batteryAlert) { if (batteryAlert) IslandStateManager.react(AnimKind.ALERT) }
 
     // Relógio de minuto em minuto (horário e feriados)
     val minute by produceState(System.currentTimeMillis()) {
@@ -324,7 +339,7 @@ fun DynamicIslandUI() {
     val live = when {
         ringing != null -> Live.CALL
         locked -> Live.NONE
-        health != null && settings.deviceAlerts -> Live.ALERT
+        health != null -> Live.ALERT
         download != null && settings.downloadProgress -> Live.DOWNLOAD
         nav != null && settings.navigationEnabled -> Live.NAV
         hourText != null -> Live.HOUR
@@ -332,6 +347,7 @@ fun DynamicIslandUI() {
         focus.running -> Live.FOCUS
         videoPlaying && settings.watchVideos -> Live.VIDEO
         musicPlaying -> Live.MUSIC
+        chargedGreen -> Live.CHARGED
         else -> Live.NONE
     }
     // Sono: à noite e com a bateria fraca
@@ -359,7 +375,9 @@ fun DynamicIslandUI() {
         charging = charging && settings.chargingEffect,
         shake = ringing != null || alarmRinging,
         vomit = vomiting && !locked && ringing == null,
-        health = health?.takeIf { settings.deviceAlerts },
+        health = health,
+        chargedGreen = chargedGreen,
+        batteryLevel = batteryLevel,
         dream = !vomiting && effSleepy > 0.3f && live == Live.NONE && !scanning && ringing == null && !alarmRinging,
         call = ringing,
         nav = nav,
@@ -546,7 +564,12 @@ private fun IslandSurface(
     val focusing = focus.running && focus.mode == FocusMode.FOCUS && settings.focusRedEyes
     // Alerta vermelho (quente, memória, travando) também deixa os olhos vermelhos
     val redAlert = live == Live.ALERT
-    val eyes = if (focusing || redAlert) settings.eyes.copy(irisColor = 0xFFFF1744, accentColor = 0xFFFFCDD2) else settings.eyes
+    val greenCharge = ambience.chargedGreen && !redAlert && !focusing
+    val eyes = when {
+        focusing || redAlert -> settings.eyes.copy(irisColor = 0xFFFF1744, accentColor = 0xFFFFCDD2)
+        greenCharge -> settings.eyes.copy(irisColor = 0xFF00E676, accentColor = 0xFFB9F6CA)
+        else -> settings.eyes
+    }
 
     val gaze = when {
         locked -> Offset.Zero
@@ -600,7 +623,7 @@ private fun IslandSurface(
     val showChargeMatrix = ambience.charging && !locked && !showMatrix
     val showGhosts = costume == Costume.HALLOWEEN && !locked
     val showConfetti = costume == Costume.CARNIVAL && !locked && !showMatrix
-    val clock = rememberClock(showNotes || showMatrix || showChargeMatrix || showGhosts || showConfetti || ambience.shake || ambience.dream || ambience.vomit || live == Live.ALERT)
+    val clock = rememberClock(showNotes || showMatrix || showChargeMatrix || showGhosts || showConfetti || ambience.shake || ambience.dream || ambience.vomit || live == Live.ALERT || greenCharge)
     val time = { clock.value }
 
     // Halloween: os olhos se fecham quando o fantasma passa na frente deles
@@ -749,6 +772,7 @@ private fun IslandSurface(
             if (showNotes) MusicNotesBackground(colors.accent, time, Modifier.matchParentSize())
             if (showMatrix) MatrixBackground(MatrixGreen, 9.dp * d.scale, time, Modifier.matchParentSize())
             if (live == Live.ALERT) RedAlertGlow(corner, time, Modifier.matchParentSize())
+            if (greenCharge) RedAlertGlow(corner, time, Modifier.matchParentSize(), red = ChargedGreen, speed = 2f)
 
             // Enfeite de canto (abóbora, máscara): na pílula fica no espaço da direita, nos cards no canto de cima
             if (costume.corner && !locked) {
@@ -896,6 +920,7 @@ private fun Collapsed(
                     when (a?.issue) {
                         HealthIssue.HOT -> Icons.Rounded.Thermostat
                         HealthIssue.MEMORY -> Icons.Rounded.Memory
+                        HealthIssue.BATTERY -> Icons.Rounded.BatteryAlert
                         else -> Icons.Rounded.Speed
                     },
                     null, tint = Color(0xFFFF1744), modifier = Modifier.size(h - 14.dp)
@@ -932,6 +957,12 @@ private fun Collapsed(
                     Spacer(Modifier.width(4.dp))
                     Text("${w.temp}°", color = colors.text, fontSize = d.sp(15f), fontWeight = FontWeight.Bold)
                 }
+            }
+            // Carregando acima de 85%: bateria verde com a porcentagem
+            Live.CHARGED -> Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.BatteryChargingFull, null, tint = ChargedGreen, modifier = Modifier.size(h - 14.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("${ex.batteryLevel}%", color = ChargedGreen, fontSize = d.sp(13f), fontWeight = FontWeight.Bold)
             }
             Live.VIDEO, Live.NONE -> Unit
         }

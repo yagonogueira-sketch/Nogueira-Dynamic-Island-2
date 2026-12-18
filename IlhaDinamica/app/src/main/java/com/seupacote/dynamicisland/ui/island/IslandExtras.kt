@@ -173,10 +173,15 @@ fun CodeVomit(time: () -> Float, modifier: Modifier = Modifier) {
 // ------------------------------------------------------------------
 
 @Composable
-fun RedAlertGlow(corner: androidx.compose.ui.unit.Dp, time: () -> Float, modifier: Modifier = Modifier) {
+fun RedAlertGlow(
+    corner: androidx.compose.ui.unit.Dp,
+    time: () -> Float,
+    modifier: Modifier = Modifier,
+    red: Color = Color(0xFFFF1744),
+    speed: Float = 5f,
+) {
     Canvas(modifier) {
-        val pulse = (sin(time() * 5f) + 1f) / 2f
-        val red = Color(0xFFFF1744)
+        val pulse = (sin(time() * speed) + 1f) / 2f
         drawRect(
             androidx.compose.ui.graphics.Brush.radialGradient(
                 listOf(red.copy(alpha = 0.1f + 0.2f * pulse), Color.Transparent),

@@ -342,9 +342,18 @@ object BatteryState {
     /** Bateria fraca (15% ou menos) e fora da tomada: a ilha fica sonolenta. */
     val low: StateFlow<Boolean> = _low.asStateFlow()
 
+    private val _level = MutableStateFlow(-1)
+    /** Porcentagem da bateria (-1 = ainda não lida). */
+    val level: StateFlow<Int> = _level.asStateFlow()
+
+    private val _charging = MutableStateFlow(false)
+    val charging: StateFlow<Boolean> = _charging.asStateFlow()
+
     fun update(level: Int, charging: Boolean) {
         val low = level in 0..15 && !charging
         if (_low.value != low) _low.value = low
+        if (_level.value != level) _level.value = level
+        if (_charging.value != charging) _charging.value = charging
     }
 }
 
@@ -422,7 +431,7 @@ object FaceScanState {
 // Saúde do aparelho: muito quente, pouca memória ou travando → alerta vermelho
 // ------------------------------------------------------------------
 
-enum class HealthIssue(val label: String) { HOT("Quente"), MEMORY("Memória cheia"), LAG("Travando") }
+enum class HealthIssue(val label: String) { HOT("Quente"), MEMORY("Memória cheia"), LAG("Travando"), BATTERY("Bateria baixa") }
 
 data class HealthAlert(val issue: HealthIssue, val detail: String)
 
