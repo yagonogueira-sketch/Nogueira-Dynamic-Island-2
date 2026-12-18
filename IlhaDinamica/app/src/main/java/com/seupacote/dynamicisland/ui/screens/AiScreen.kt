@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seupacote.dynamicisland.ai.AiClient
+import com.seupacote.dynamicisland.characters.CUSTOM_CHARACTER_ID
 import com.seupacote.dynamicisland.characters.CharacterAvatar
 import com.seupacote.dynamicisland.characters.Characters
 import com.seupacote.dynamicisland.data.AiProvider
@@ -113,7 +114,7 @@ fun AiScreen() {
         }
     }
 
-    val name = Characters.nameOf(s)
+    val name = if (s.characterId == CUSTOM_CHARACTER_ID) s.customCharacterName else Characters.byId(s.characterId).name
 
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

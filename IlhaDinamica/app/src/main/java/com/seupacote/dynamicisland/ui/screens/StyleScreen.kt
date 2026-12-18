@@ -51,7 +51,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.seupacote.dynamicisland.characters.AVATAR_ID
 import com.seupacote.dynamicisland.characters.CUSTOM_CHARACTER_ID
 import com.seupacote.dynamicisland.characters.CharacterAvatar
 import com.seupacote.dynamicisland.characters.Characters
@@ -78,30 +77,38 @@ fun StyleScreen() {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
     ) {
-        ScreenHeader("Estilo", "Seu avatar 3D, cores, tamanho e posição")
+        ScreenHeader("Estilo", "Personagem, cores, tamanho e posição")
 
-        SectionCard("Personagem da ilha") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !Characters.isCustom(s),
-                    onClick = { Graph.settings.update { it.copy(characterId = AVATAR_ID) }; IslandStateManager.react(AnimKind.SIGNATURE) },
-                    label = { Text("Meu avatar 3D") }
-                )
-                FilterChip(
-                    selected = Characters.isCustom(s),
-                    onClick = {
-                        if (s.customCharacterPath != null) {
-                            Graph.settings.update { it.copy(characterId = CUSTOM_CHARACTER_ID) }
+        SectionCard("Personagem") {
+            Text(
+                "Toque para escolher e ver a animação característica. Em mensagens de grupo eles chamam os clones; às vezes ficam surpresos ou bravos com o que você faz.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            val ticks = remember { mutableStateMapOf<String, Int>() }
+            Characters.all.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { def ->
+                        CharacterCell(
+                            modifier = Modifier.weight(1f),
+                            settings = s,
+                            id = def.id,
+                            name = def.name,
+                            genre = def.genre,
+                            selected = s.characterId == def.id,
+                            tick = ticks[def.id] ?: 0,
+                        ) {
+                            ticks[def.id] = (ticks[def.id] ?: 0) + 1
+                            Graph.settings.update { it.copy(characterId = def.id) }
                             IslandStateManager.react(AnimKind.SIGNATURE)
                         }
-                    },
-                    enabled = s.customCharacterPath != null,
-                    label = { Text("Imagem / Lottie") }
-                )
+                    }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(8.dp))
             }
         }
-
-        AvatarEditorCard(s)
 
         CustomCharacterCard(s)
 
@@ -174,6 +181,42 @@ fun StyleScreen() {
 }
 
 @Composable
+private fun CharacterCell(
+    modifier: Modifier,
+    settings: IslandSettings,
+    id: String,
+    name: String,
+    genre: String,
+    selected: Boolean,
+    tick: Int,
+    onClick: () -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent)
+            .border(if (selected) 2.dp else 1.dp, if (selected) accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .clickable { onClick() }
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier.size(54.dp).clip(RoundedCornerShape(27.dp)).background(Color(settings.islandColor)),
+            contentAlignment = Alignment.Center
+        ) {
+            CharacterAvatar(settings, 44.dp, tick, characterIdOverride = id)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+        Text(
+            genre, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, lineHeight = 12.sp
+        )
+    }
+}
+
+@Composable
 private fun CustomCharacterCard(s: IslandSettings) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
@@ -208,7 +251,7 @@ private fun CustomCharacterCard(s: IslandSettings) {
         pendingUri = null
     }
 
-    SectionCard("Personagem importado (opcional)") {
+    SectionCard("Personagem personalizado") {
         Text(
             "Use a imagem ou animação Lottie (.json) do personagem que você quiser: anime, HQ, desenho, games…",
             style = MaterialTheme.typography.bodySmall,

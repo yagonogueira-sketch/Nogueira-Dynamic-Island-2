@@ -55,6 +55,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.seupacote.dynamicisland.characters.CUSTOM_CHARACTER_ID
 import com.seupacote.dynamicisland.characters.CharacterAvatar
 import com.seupacote.dynamicisland.characters.Characters
 import com.seupacote.dynamicisland.data.AnimKind
@@ -103,7 +104,8 @@ fun HomeScreen() {
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
 
-    val name = Characters.nameOf(settings)
+    val name = if (settings.characterId == CUSTOM_CHARACTER_ID) settings.customCharacterName
+    else Characters.byId(settings.characterId).name
 
     Column(
         Modifier
