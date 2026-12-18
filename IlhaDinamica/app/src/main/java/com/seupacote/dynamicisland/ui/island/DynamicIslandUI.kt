@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,16 +45,17 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Stop
@@ -72,15 +74,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,6 +94,8 @@ import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.AvatarEvent
 import com.seupacote.dynamicisland.data.CalEvent
 import com.seupacote.dynamicisland.data.CalendarState
+import com.seupacote.dynamicisland.data.DownloadInfo
+import com.seupacote.dynamicisland.data.DownloadState
 import com.seupacote.dynamicisland.data.FocusMode
 import com.seupacote.dynamicisland.data.FocusState
 import com.seupacote.dynamicisland.data.FocusTimer
@@ -124,10 +132,23 @@ private object IslandAnimMemory {
     var lastTick = 0
 }
 
+private val FocusRed = Color(0xFFFF1744)
+private val MatrixGreen = Color(0xFF00FF66)
+
 private data class IslandColors(val bg: Color, val accent: Color, val text: Color, val subtle: Color)
 
-/** Algo "ao vivo" na ilha minimizada: cronômetro de foco ou música. */
-private enum class Live { NONE, FOCUS, MUSIC }
+/** O que está "ao vivo" na ilha. */
+private enum class Live { NONE, DOWNLOAD, FOCUS, VIDEO, MUSIC }
+
+/** Medidas da ilha já ajustadas ao tamanho da tela. */
+private class Dims(s: IslandSettings, val scale: Float, screenWidth: Dp) {
+    val pill = s.collapsedSizeDp.dp * scale
+    val peekW = (s.peekWidthDp.dp * scale).coerceAtMost(screenWidth - 24.dp)
+    val expW = (s.expandedWidthDp.dp * scale).coerceAtMost(screenWidth - 24.dp)
+    val eyeW = 56.dp * scale
+    val eyeH = 30.dp * scale
+    fun sp(v: Float): TextUnit = (v * scale).sp
+}
 
 @Composable
 fun DynamicIslandUI() {
@@ -142,13 +163,22 @@ fun DynamicIslandUI() {
     val media by MediaState.info.collectAsStateWithLifecycle()
     val focus by FocusTimer.state.collectAsStateWithLifecycle()
     val events by CalendarState.upcoming.collectAsStateWithLifecycle()
+    val download by DownloadState.info.collectAsStateWithLifecycle()
+
+    // Adapta a qualquer celular ou tablet: escala pela menor largura da tela
+    val config = LocalConfiguration.current
+    val scale = if (settings.autoScale) (config.smallestScreenWidthDp / 393f).coerceIn(0.85f, 1.35f) else 1f
+    val dims = Dims(settings, scale, config.screenWidthDp.dp)
 
     // Na tela bloqueada fica só a pílula com os olhos (nada de notificação)
     val mode = if (locked) IslandMode.COLLAPSED else rawMode
+    val m = media
     val live = when {
         locked -> Live.NONE
+        download != null && settings.downloadProgress -> Live.DOWNLOAD
         focus.running -> Live.FOCUS
-        settings.musicEnabled && media?.playing == true -> Live.MUSIC
+        m != null && m.playing && m.isVideo && settings.watchVideos -> Live.VIDEO
+        m != null && m.playing && !m.isVideo && settings.musicEnabled -> Live.MUSIC
         else -> Live.NONE
     }
 
@@ -168,29 +198,18 @@ fun DynamicIslandUI() {
         enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.4f) + fadeIn(),
         exit = scaleOut(targetScale = 0.4f) + fadeOut(),
     ) {
-        IslandSurface(settings, mode, current, active.size, index, locked, reaction, tasks, media, focus, events, live)
+        IslandSurface(settings, dims, mode, current, active.size, index, locked, reaction, tasks, media, focus, events, download, live)
     }
 }
 
 /** Tamanho e posição dos olhos em cada modo (eles "viajam" suavemente entre os modos). */
 private data class EyesSlot(val w: Dp, val h: Dp, val x: Dp, val y: Dp)
 
-private fun slotFor(mode: IslandMode, s: IslandSettings): EyesSlot {
-    val h = s.collapsedSizeDp.dp
-    return when (mode) {
-        IslandMode.COLLAPSED -> EyesSlot(h * 2f, h, 0.dp, 0.dp)
-        IslandMode.NOTIFICATION_PEEK -> {
-            val eh = s.peekHeightDp.dp - 18.dp
-            EyesSlot(eh * 1.6f, eh, 10.dp, 9.dp)
-        }
-        IslandMode.EXPANDED -> EyesSlot(68.dp, 42.dp, 14.dp, 12.dp)
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun IslandSurface(
     settings: IslandSettings,
+    d: Dims,
     mode: IslandMode,
     current: IslandNotification?,
     count: Int,
@@ -201,6 +220,7 @@ private fun IslandSurface(
     media: MediaInfo?,
     focus: FocusState,
     events: List<CalEvent>,
+    download: DownloadInfo?,
     live: Live,
 ) {
     val context = LocalContext.current
@@ -211,8 +231,7 @@ private fun IslandSurface(
         subtle = Color(settings.textColor).copy(alpha = 0.65f),
     )
     val tick = reaction.tick
-    val gaze by MotionState.gaze.collectAsStateWithLifecycle()
-
+    val motionGaze by MotionState.gaze.collectAsStateWithLifecycle()
     val anim = rememberEyeAnim(
         tick = tick,
         kind = reaction.kind,
@@ -220,29 +239,47 @@ private fun IslandSurface(
         onPlay = { IslandAnimMemory.lastTick = it },
     )
 
-    // Relógio para o cronômetro e a barra da música
+    // Relógio para cronômetro, barra da música e card
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(focus.running, media?.playing, mode) {
-        while (focus.running || (media?.playing == true && mode == IslandMode.EXPANDED)) {
+        while (focus.running || (media?.playing == true && mode == IslandMode.EXPANDED) || mode == IslandMode.EXPANDED) {
             now = System.currentTimeMillis()
             delay(500L)
         }
         now = System.currentTimeMillis()
     }
 
-    val pillH = settings.collapsedSizeDp.dp
+    // Vídeo: a pílula diminui e os olhos ficam "assistindo" (olhando para baixo)
+    val watching = live == Live.VIDEO && mode == IslandMode.COLLAPSED
+    val pillH by animateDpAsState(if (watching) d.pill * 0.78f else d.pill, label = "pillH")
+
+    // Foco: olhos vermelhos
+    val focusing = focus.running && focus.mode == FocusMode.FOCUS && settings.focusRedEyes
+    val eyes = if (focusing) settings.eyes.copy(irisColor = 0xFFFF1744, accentColor = 0xFFFFCDD2) else settings.eyes
+
+    val gaze = when {
+        locked -> Offset.Zero
+        mode == IslandMode.NOTIFICATION_PEEK -> Offset(0f, 0.9f)   // olhando para o aviso embaixo
+        watching -> Offset(0f, 1f)
+        else -> motionGaze
+    }
+
     val bouncy = spring<Dp>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
     val corner by animateDpAsState(
         targetValue = when (mode) {
             IslandMode.COLLAPSED -> pillH / 2
-            IslandMode.NOTIFICATION_PEEK -> settings.peekHeightDp.dp / 2
-            IslandMode.EXPANDED -> 34.dp
+            IslandMode.NOTIFICATION_PEEK -> 28.dp * d.scale
+            IslandMode.EXPANDED -> 28.dp * d.scale
         },
         animationSpec = bouncy, label = "corner"
     )
     val shape = RoundedCornerShape(corner)
 
-    val slot = slotFor(mode, settings)
+    val slot = when (mode) {
+        IslandMode.COLLAPSED -> EyesSlot(pillH * 2f, pillH, 0.dp, 0.dp)
+        IslandMode.NOTIFICATION_PEEK -> EyesSlot(d.eyeW, d.eyeH, (d.peekW - d.eyeW) / 2, 10.dp * d.scale)
+        IslandMode.EXPANDED -> EyesSlot(d.eyeW, d.eyeH, 14.dp * d.scale, 12.dp * d.scale)
+    }
     val eyesW by animateDpAsState(slot.w, bouncy, label = "eyesW")
     val eyesH by animateDpAsState(slot.h, bouncy, label = "eyesH")
     val eyesX by animateDpAsState(slot.x, bouncy, label = "eyesX")
@@ -255,9 +292,9 @@ private fun IslandSurface(
             glow.animateTo(0.2f, tween(1400))
         }
     }
-    val borderAlpha = if (settings.outlineGlow && mode != IslandMode.COLLAPSED) glow.value.coerceAtLeast(0.2f) else 0f
+    val hasProgressBorder = live == Live.DOWNLOAD || live == Live.FOCUS
+    val borderAlpha = if (settings.outlineGlow && mode != IslandMode.COLLAPSED && !hasProgressBorder) glow.value.coerceAtLeast(0.2f) else 0f
 
-    // Toques muito rápidos e repetidos deixam os olhos bravos
     val taps = remember { ArrayDeque<Long>() }
 
     Box(
@@ -307,10 +344,13 @@ private fun IslandSurface(
                 ),
             contentAlignment = Alignment.Center
         ) {
+            // Fundos animados
+            if (live == Live.MUSIC && settings.musicNotes) MusicNotesBackground(colors.accent, Modifier.matchParentSize())
+            if (live == Live.DOWNLOAD && settings.matrixEffect) MatrixBackground(MatrixGreen, 9.dp * d.scale, Modifier.matchParentSize())
+
             AnimatedContent(
                 targetState = mode,
                 transitionSpec = {
-                    // A saída termina antes da entrada começar: nunca aparecem dois conteúdos juntos
                     (fadeIn(tween(180, delayMillis = 100)) + scaleIn(tween(240, delayMillis = 100), initialScale = 0.95f))
                         .togetherWith(fadeOut(tween(80)))
                         .using(SizeTransform(clip = true) { _, _ -> spring(dampingRatio = 0.75f, stiffness = 420f) })
@@ -318,16 +358,26 @@ private fun IslandSurface(
                 label = "island"
             ) { m ->
                 when (m) {
-                    IslandMode.COLLAPSED -> Collapsed(pillH, live, focus, media, now, colors, count, locked)
-                    IslandMode.NOTIFICATION_PEEK -> Peek(settings, current, colors, slot.w)
-                    IslandMode.EXPANDED -> Expanded(settings, current, count, index, tasks, media, focus, events, now, colors)
+                    IslandMode.COLLAPSED -> Collapsed(d, pillH, live, focus, media, download, now, colors, count, locked)
+                    IslandMode.NOTIFICATION_PEEK -> Peek(d, current, events, now, colors)
+                    IslandMode.EXPANDED -> Expanded(d, settings, current, count, index, tasks, media, focus, events, download, now, colors)
                 }
+            }
+        }
+
+        // Borda contando o tempo do foco / a porcentagem do download
+        when {
+            live == Live.DOWNLOAD && download != null && download.fraction >= 0f ->
+                ProgressBorder(download.fraction, corner, MatrixGreen, 3.dp * d.scale, Modifier.matchParentSize())
+            live == Live.FOCUS -> {
+                val fraction = if (focus.mode == FocusMode.STOPWATCH) (focus.elapsedMs(now) % 60_000L) / 60_000f else 1f - focus.fraction(now)
+                ProgressBorder(fraction, corner, if (focus.mode == FocusMode.BREAK) colors.accent else FocusRed, 3.dp * d.scale, Modifier.matchParentSize())
             }
         }
 
         // Os olhos ficam por cima e "viajam" entre a pílula, o aviso e o card
         EyesView(
-            eyes = settings.eyes,
+            eyes = eyes,
             width = eyesW,
             height = eyesH,
             reactionTick = tick,
@@ -335,22 +385,24 @@ private fun IslandSurface(
             anim = anim,
             gaze = gaze,
             locked = locked,
-            musicPlaying = media?.playing == true && settings.musicEnabled,
+            musicPlaying = live == Live.MUSIC,
             modifier = Modifier.offset(x = eyesX, y = eyesY),
         )
     }
 }
 
 // ------------------------------------------------------------------
-// Pílula minimizada: olhos + (cronômetro ou música)
+// Pílula minimizada
 // ------------------------------------------------------------------
 
 @Composable
 private fun Collapsed(
+    d: Dims,
     h: Dp,
     live: Live,
     focus: FocusState,
     media: MediaInfo?,
+    download: DownloadInfo?,
     now: Long,
     colors: IslandColors,
     count: Int,
@@ -370,12 +422,18 @@ private fun Collapsed(
             }
         }
         when (live) {
-            Live.FOCUS -> Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Timer, null, tint = colors.accent, modifier = Modifier.size(14.dp))
+            Live.DOWNLOAD -> Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Download, null, tint = MatrixGreen, modifier = Modifier.size(14.dp * d.scale))
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    focus.label(now), color = if (focus.mode == FocusMode.BREAK) colors.subtle else colors.accent,
-                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace
+                    if (download == null || download.fraction < 0f) "…" else "${(download.fraction * 100).toInt()}%",
+                    color = MatrixGreen, fontSize = d.sp(13f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace
+                )
+            }
+            Live.FOCUS -> Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    focus.label(now), color = if (focus.mode == FocusMode.BREAK) colors.accent else FocusRed,
+                    fontSize = d.sp(13f), fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace
                 )
             }
             Live.MUSIC -> Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -388,7 +446,7 @@ private fun Collapsed(
                     Icon(Icons.Rounded.MusicNote, null, tint = colors.accent, modifier = Modifier.size(16.dp))
                 }
             }
-            Live.NONE -> Unit
+            Live.VIDEO, Live.NONE -> Unit
         }
     }
 }
@@ -413,7 +471,7 @@ private fun Equalizer(color: Color, playing: Boolean) {
 }
 
 // ------------------------------------------------------------------
-// Aviso rápido: só o nome do contato / evento e o ícone
+// Aviso: olhos em cima olhando para baixo, ícone e nome embaixo
 // ------------------------------------------------------------------
 
 private fun kindIcon(kind: NotifKind): ImageVector? = when (kind) {
@@ -422,41 +480,93 @@ private fun kindIcon(kind: NotifKind): ImageVector? = when (kind) {
     NotifKind.WELLBEING -> Icons.Rounded.LocalDrink
     NotifKind.FOCUS -> Icons.Rounded.Timer
     NotifKind.MUSIC -> Icons.Rounded.MusicNote
+    NotifKind.SEARCH -> Icons.Rounded.Search
+    NotifKind.DOWNLOAD -> Icons.Rounded.DownloadDone
     NotifKind.MESSAGE -> null
 }
 
 /** Linha de baixo do aviso. Mensagens não mostram o conteúdo. */
 private fun subtitleFor(n: IslandNotification): String = when (n.kind) {
-    NotifKind.MESSAGE -> if (n.isGroup) "Mensagem no grupo" else n.appName
+    NotifKind.MESSAGE -> if (n.isGroup) "Mensagem no grupo • ${n.appName}" else n.appName
     NotifKind.MUSIC -> listOf(n.text, n.appName).filter { it.isNotBlank() }.joinToString(" • ")
     else -> n.text
 }
 
 @Composable
-private fun Peek(settings: IslandSettings, n: IslandNotification?, colors: IslandColors, eyesW: Dp) {
-    val h = settings.peekHeightDp.dp
-    Row(
-        modifier = Modifier
-            .width(settings.peekWidthDp.dp)
-            .height(h)
-            .padding(start = 10.dp, end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun Peek(d: Dims, n: IslandNotification?, events: List<CalEvent>, now: Long, colors: IslandColors) {
+    val context = LocalContext.current
+    Column(
+        Modifier
+            .width(d.peekW)
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp * d.scale + d.eyeH + 8.dp * d.scale, bottom = 12.dp * d.scale),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.width(eyesW))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                n?.displayName ?: "Tudo em dia",
-                color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            val sub = n?.let { subtitleFor(it) }.orEmpty()
-            if (sub.isNotBlank()) {
-                Text(sub, color = colors.subtle, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (n == null) {
+            Text("Tudo em dia ✨", color = colors.text, fontSize = d.sp(13f))
+            return@Column
+        }
+        when (n.kind) {
+            // Pergunta de pesquisa do texto selecionado
+            NotifKind.SEARCH -> {
+                Text(
+                    "“${n.title}”", color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = d.sp(14f),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
+                )
+                Text("Pesquisar com a IA?", color = colors.subtle, fontSize = d.sp(11f))
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IslandChip(Icons.Rounded.Search, "Pesquisar", colors, d, primary = true) {
+                        NotificationActions.searchWithAi(context, n.title)
+                    }
+                    IslandChip(Icons.Rounded.Close, "Não", colors, d) { IslandStateManager.dismissCurrent() }
+                }
+            }
+            // Evento: título, horário e um resumo do resto do dia
+            NotifKind.CALENDAR -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NotifIcon(n, colors, 20.dp * d.scale)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        n.displayName, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = d.sp(14f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(n.text, color = colors.accent, fontSize = d.sp(12f), fontWeight = FontWeight.Medium, maxLines = 2, textAlign = TextAlign.Center)
+                val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+                val later = events.filter { !it.allDay && it.begin > now && it.id != n.eventId }.take(2)
+                if (later.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    later.forEach { e ->
+                        Text(
+                            "${fmt.format(Date(e.begin))} • ${e.title}", color = colors.subtle, fontSize = d.sp(11f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                val meeting = n.meetingUrl
+                if (meeting != null) {
+                    Spacer(Modifier.height(6.dp))
+                    IslandChip(Icons.Rounded.Videocam, "Entrar", colors, d, primary = true) {
+                        NotificationActions.joinMeeting(context, meeting)
+                    }
+                }
+            }
+            // Mensagens e demais avisos: ícone do app + nome do contato
+            else -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NotifIcon(n, colors, 22.dp * d.scale)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        n.displayName, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = d.sp(14f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = d.peekW - 70.dp)
+                    )
+                }
+                val sub = subtitleFor(n)
+                if (sub.isNotBlank()) {
+                    Text(sub, color = colors.subtle, fontSize = d.sp(11f), maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        NotifIcon(n, colors, 26.dp)
     }
 }
 
@@ -471,16 +581,17 @@ private fun NotifIcon(n: IslandNotification?, colors: IslandColors, size: Dp) {
         Box(
             Modifier.size(size).clip(CircleShape).background(colors.accent.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center
-        ) { Icon(icon, null, tint = colors.accent, modifier = Modifier.size(size * 0.6f)) }
+        ) { Icon(icon, null, tint = colors.accent, modifier = Modifier.size(size * 0.62f)) }
     }
 }
 
 // ------------------------------------------------------------------
-// Card expandido: aviso, música, foco, agenda
+// Toque: um retângulo compacto com as informações
 // ------------------------------------------------------------------
 
 @Composable
 private fun Expanded(
+    d: Dims,
     settings: IslandSettings,
     n: IslandNotification?,
     count: Int,
@@ -489,230 +600,187 @@ private fun Expanded(
     media: MediaInfo?,
     focus: FocusState,
     events: List<CalEvent>,
+    download: DownloadInfo?,
     now: Long,
     colors: IslandColors,
 ) {
     val context = LocalContext.current
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val dateFmt = remember { SimpleDateFormat("EEE, d MMM • HH:mm", Locale("pt", "BR")) }
+    val dateFmt = remember { SimpleDateFormat("EEE, d MMM", Locale("pt", "BR")) }
 
     Column(
         Modifier
-            .width(settings.expandedWidthDp.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .width(d.expW)
+            .padding(horizontal = 14.dp * d.scale, vertical = 12.dp * d.scale),
+        verticalArrangement = Arrangement.spacedBy(8.dp * d.scale)
     ) {
-        // Cabeçalho (os olhos ficam desenhados por cima deste espaço)
+        // Cabeçalho: olhos (desenhados por cima) + hora
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.size(width = 66.dp, height = 42.dp))
+            Spacer(Modifier.size(width = d.eyeW, height = d.eyeH))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(settings.assistantName, color = colors.accent, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text(dateFmt.format(Date(now)), color = colors.subtle, fontSize = 11.sp)
+                Text(timeFmt.format(Date(now)), color = colors.text, fontWeight = FontWeight.Bold, fontSize = d.sp(18f))
+                Text(dateFmt.format(Date(now)), color = colors.subtle, fontSize = d.sp(11f))
             }
             if (count > 1) {
-                SmallIcon(Icons.Rounded.ChevronLeft, colors) { IslandStateManager.previous() }
-                Text("${index + 1}/$count", color = colors.subtle, fontSize = 11.sp)
-                SmallIcon(Icons.Rounded.ChevronRight, colors) { IslandStateManager.next() }
+                SmallIcon(Icons.Rounded.ChevronLeft, colors, d) { IslandStateManager.previous() }
+                Text("${index + 1}/$count", color = colors.subtle, fontSize = d.sp(11f))
+                SmallIcon(Icons.Rounded.ChevronRight, colors, d) { IslandStateManager.next() }
             }
         }
 
         // Aviso atual
         if (n != null) {
-            Section(colors) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NotifIcon(n, colors, 30.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(n.displayName, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val sub = if (n.kind == NotifKind.MESSAGE && settings.showMessageText) n.text else subtitleFor(n)
-                        if (sub.isNotBlank()) Text(sub, color = colors.subtle, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
+            InfoRow(colors) {
+                NotifIcon(n, colors, 26.dp * d.scale)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(n.displayName, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = d.sp(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val sub = if (n.kind == NotifKind.MESSAGE && settings.showMessageText) n.text else subtitleFor(n)
+                    if (sub.isNotBlank()) Text(sub, color = colors.subtle, fontSize = d.sp(11f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val meeting = n.meetingUrl
-                    if (n.kind == NotifKind.CALENDAR && meeting != null) {
-                        IslandChip(Icons.Rounded.Videocam, "Entrar", colors, primary = true) {
-                            NotificationActions.joinMeeting(context, meeting)
-                        }
-                    }
-                    IslandChip(Icons.AutoMirrored.Rounded.OpenInNew, "Abrir", colors, primary = meeting == null) {
-                        NotificationActions.open(context, n)
-                    }
-                    if (n.replyAction != null) {
-                        IslandChip(Icons.AutoMirrored.Rounded.Reply, "Responder", colors) {
-                            NotificationActions.openQuickReply(context, n)
-                        }
-                    }
-                    IslandChip(Icons.Rounded.Close, "Ok", colors) {
-                        if (!n.isDemo && n.kind == NotifKind.MESSAGE) IslandNotificationListener.cancel(n.key)
-                        IslandStateManager.dismissCurrent()
-                    }
+                val meeting = n.meetingUrl
+                if (n.kind == NotifKind.SEARCH) {
+                    SmallIcon(Icons.Rounded.Search, colors, d) { NotificationActions.searchWithAi(context, n.title) }
+                } else {
+                    if (meeting != null) SmallIcon(Icons.Rounded.Videocam, colors, d) { NotificationActions.joinMeeting(context, meeting) }
+                    if (n.replyAction != null) SmallIcon(Icons.AutoMirrored.Rounded.Reply, colors, d) { NotificationActions.openQuickReply(context, n) }
+                    SmallIcon(Icons.AutoMirrored.Rounded.OpenInNew, colors, d) { NotificationActions.open(context, n) }
+                }
+                SmallIcon(Icons.Rounded.Close, colors, d) {
+                    if (!n.isDemo && n.kind == NotifKind.MESSAGE) IslandNotificationListener.cancel(n.key)
+                    IslandStateManager.dismissCurrent()
                 }
             }
         }
 
-        // Música tocando
-        if (media != null && settings.musicEnabled) {
-            Section(colors) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val art = media.art
-                    if (art != null) {
-                        Image(art, null, Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)))
-                    } else {
-                        Icon(Icons.Rounded.MusicNote, null, tint = colors.accent, modifier = Modifier.size(32.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(media.title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            listOf(media.artist, media.appName).filter { it.isNotBlank() }.joinToString(" • "),
-                            color = colors.subtle, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    SmallIcon(Icons.Rounded.SkipPrevious, colors) { MediaState.previous(); IslandStateManager.touch() }
-                    SmallIcon(if (media.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, colors) {
-                        MediaState.playPause(); IslandStateManager.touch()
-                    }
-                    SmallIcon(Icons.Rounded.SkipNext, colors) { MediaState.next(); IslandStateManager.touch() }
+        // Download
+        if (download != null && settings.downloadProgress) {
+            InfoRow(colors) {
+                Icon(Icons.Rounded.Download, null, tint = MatrixGreen, modifier = Modifier.size(20.dp * d.scale))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(download.title, color = colors.text, fontSize = d.sp(12f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    ProgressBar(if (download.fraction < 0f) 0f else download.fraction, MatrixGreen, colors)
                 }
-                if (media.durationMs > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    ProgressBar(media.currentPosition(now).toFloat() / media.durationMs, colors)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (download.fraction < 0f) "…" else "${(download.fraction * 100).toInt()}%",
+                    color = MatrixGreen, fontSize = d.sp(12f), fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+
+        // Música / vídeo
+        if (media != null && (settings.musicEnabled || settings.watchVideos)) {
+            InfoRow(colors) {
+                val art = media.art
+                if (art != null) {
+                    Image(art, null, Modifier.size(32.dp * d.scale).clip(RoundedCornerShape(8.dp)))
+                } else {
+                    Icon(if (media.isVideo) Icons.Rounded.Videocam else Icons.Rounded.MusicNote, null, tint = colors.accent, modifier = Modifier.size(24.dp))
                 }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(media.title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = d.sp(12f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        listOf(media.artist, media.appName).filter { it.isNotBlank() }.joinToString(" • "),
+                        color = colors.subtle, fontSize = d.sp(10f), maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    if (media.durationMs > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        ProgressBar(media.currentPosition(now).toFloat() / media.durationMs, colors.accent, colors)
+                    }
+                }
+                // A IA identifica a música / o vídeo
+                SmallIcon(Icons.Rounded.AutoAwesome, colors, d) {
+                    val what = if (media.isVideo) "o vídeo" else "a música"
+                    NotificationActions.searchWithAi(
+                        context,
+                        "$what \"${media.title}\"${if (media.artist.isNotBlank()) " de ${media.artist}" else ""}"
+                    )
+                }
+                SmallIcon(Icons.Rounded.SkipPrevious, colors, d) { MediaState.previous(); IslandStateManager.touch() }
+                SmallIcon(if (media.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, colors, d) {
+                    MediaState.playPause(); IslandStateManager.touch()
+                }
+                SmallIcon(Icons.Rounded.SkipNext, colors, d) { MediaState.next(); IslandStateManager.touch() }
             }
         }
 
         // Foco
-        Section(colors) {
+        InfoRow(colors) {
+            Icon(Icons.Rounded.Timer, null, tint = if (focus.running && focus.mode == FocusMode.FOCUS) FocusRed else colors.accent, modifier = Modifier.size(20.dp * d.scale))
+            Spacer(Modifier.width(8.dp))
             if (focus.running) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Timer, null, tint = colors.accent, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            focus.label(now), color = colors.text, fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            when (focus.mode) {
-                                FocusMode.FOCUS -> if (focus.paused) "Foco pausado" else "Foco"
-                                FocusMode.BREAK -> "Pausa"
-                                FocusMode.STOPWATCH -> if (focus.paused) "Cronômetro pausado" else "Cronômetro"
-                            },
-                            color = colors.subtle, fontSize = 11.sp
-                        )
-                    }
-                    SmallIcon(if (focus.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, colors) {
-                        FocusTimer.toggle(); IslandStateManager.touch()
-                    }
-                    SmallIcon(Icons.Rounded.Stop, colors) { FocusTimer.stop(); IslandStateManager.touch() }
-                }
-                if (focus.mode != FocusMode.STOPWATCH) {
-                    Spacer(Modifier.height(8.dp))
-                    ProgressBar(focus.fraction(now), colors)
-                }
+                Text(
+                    focus.label(now), color = colors.text, fontSize = d.sp(16f),
+                    fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f)
+                )
+                SmallIcon(if (focus.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, colors, d) { FocusTimer.toggle(); IslandStateManager.touch() }
+                SmallIcon(Icons.Rounded.Stop, colors, d) { FocusTimer.stop(); IslandStateManager.touch() }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Timer, null, tint = colors.accent, modifier = Modifier.size(18.dp))
-                    Text("Foco", color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    IslandChip(null, "${settings.focusMinutes} min", colors, primary = true) {
-                        FocusTimer.start(settings.focusMinutes)
-                        IslandStateManager.react(AnimKind.HAPPY)
-                        IslandStateManager.touch()
-                    }
-                    IslandChip(null, "Livre", colors) {
-                        FocusTimer.startStopwatch()
-                        IslandStateManager.touch()
-                    }
+                Text("Foco", color = colors.text, fontSize = d.sp(13f), modifier = Modifier.weight(1f))
+                IslandChip(null, "${settings.focusMinutes} min", colors, d, primary = true) {
+                    FocusTimer.start(settings.focusMinutes)
+                    IslandStateManager.react(AnimKind.HAPPY)
+                    IslandStateManager.touch()
                 }
+                Spacer(Modifier.width(6.dp))
+                IslandChip(null, "Livre", colors, d) { FocusTimer.startStopwatch(); IslandStateManager.touch() }
             }
         }
 
-        // Agenda e tarefas
-        val upcoming = events.filter { !it.allDay && it.end > now }.take(2)
-        val pending = if (settings.showTasksInIsland) tasks.filterNot { it.done }.take(2) else emptyList()
-        if (upcoming.isNotEmpty() || pending.isNotEmpty()) {
-            Section(colors) {
-                upcoming.forEach { e ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { NotificationActions.openMain(context, "agenda") }
-                            .padding(vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(Color(e.color or 0xFF000000.toInt())))
-                        Spacer(Modifier.width(8.dp))
+        // Agenda
+        val next = events.firstOrNull { !it.allDay && it.end > now }
+        val pending = tasks.count { !it.done }
+        if (next != null || pending > 0) {
+            InfoRow(colors, onClick = { NotificationActions.openMain(context, "agenda") }) {
+                Icon(Icons.Rounded.CalendarMonth, null, tint = colors.accent, modifier = Modifier.size(20.dp * d.scale))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    if (next != null) {
                         Text(
-                            if (e.begin <= now) "agora" else timeFmt.format(Date(e.begin)),
-                            color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.width(44.dp)
+                            "${if (next.begin <= now) "Agora" else timeFmt.format(Date(next.begin))} • ${next.title}",
+                            color = colors.text, fontSize = d.sp(12f), maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
-                        Text(e.title, color = colors.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                }
-                pending.forEach { task ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                Graph.tasks.toggle(task.id)
-                                IslandStateManager.react(AnimKind.HAPPY)
-                                IslandStateManager.touch()
-                            }
-                            .padding(vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            if (task.done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                            contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(task.title, color = colors.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    if (pending > 0) Text("$pending tarefa${if (pending == 1) "" else "s"} pendente${if (pending == 1) "" else "s"}", color = colors.subtle, fontSize = d.sp(11f))
                 }
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IslandChip(Icons.Rounded.Mic, "Falar", colors, Modifier.weight(1f), primary = true) {
-                NotificationActions.openAssistant(context, voice = true)
-            }
-            IslandChip(Icons.Rounded.AutoAwesome, "IA", colors, Modifier.weight(1f)) {
-                NotificationActions.openAssistant(context, voice = false)
-            }
-            IslandChip(Icons.Rounded.CalendarMonth, "Agenda", colors, Modifier.weight(1f)) {
-                NotificationActions.openMain(context, "agenda")
-            }
-            IslandChip(Icons.Rounded.Visibility, "Olhos", colors, Modifier.weight(1f)) {
-                NotificationActions.openMain(context, "olhos")
-            }
+        // Atalhos
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            RoundAction(Icons.Rounded.Mic, colors, d, primary = true) { NotificationActions.openAssistant(context, voice = true) }
+            RoundAction(Icons.Rounded.AutoAwesome, colors, d) { NotificationActions.openAssistant(context, voice = false) }
+            RoundAction(Icons.Rounded.CalendarMonth, colors, d) { NotificationActions.openMain(context, "agenda") }
+            RoundAction(Icons.Rounded.Timer, colors, d) { NotificationActions.openMain(context, "foco") }
+            RoundAction(Icons.Rounded.Visibility, colors, d) { NotificationActions.openMain(context, "olhos") }
         }
     }
 }
 
 @Composable
-private fun Section(colors: IslandColors, content: @Composable () -> Unit) {
-    Spacer(Modifier.height(10.dp))
-    Column(
+private fun InfoRow(colors: IslandColors, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(colors.text.copy(alpha = 0.07f))
-            .padding(12.dp)
+            .let { if (onClick != null) it.clickable { onClick() } else it }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) { content() }
 }
 
 @Composable
-private fun ProgressBar(fraction: Float, colors: IslandColors) {
+private fun ProgressBar(fraction: Float, color: Color, colors: IslandColors) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(4.dp)
+            .height(3.dp)
             .clip(RoundedCornerShape(2.dp))
             .background(colors.text.copy(alpha = 0.15f))
     ) {
@@ -721,7 +789,7 @@ private fun ProgressBar(fraction: Float, colors: IslandColors) {
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(2.dp))
-                .background(colors.accent)
+                .background(color)
         )
     }
 }
@@ -731,6 +799,7 @@ private fun IslandChip(
     icon: ImageVector?,
     label: String,
     colors: IslandColors,
+    d: Dims,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     onClick: () -> Unit,
@@ -742,27 +811,41 @@ private fun IslandChip(
             .clip(RoundedCornerShape(50))
             .background(bg)
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp * d.scale))
+            Spacer(Modifier.width(5.dp))
         }
-        Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(label, color = fg, fontSize = d.sp(12f), fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
 @Composable
-private fun SmallIcon(icon: ImageVector, colors: IslandColors, onClick: () -> Unit) {
+private fun SmallIcon(icon: ImageVector, colors: IslandColors, d: Dims, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(32.dp)
+            .size(30.dp * d.scale)
             .clip(CircleShape)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = colors.text, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = colors.text, modifier = Modifier.size(18.dp * d.scale))
+    }
+}
+
+@Composable
+private fun RoundAction(icon: ImageVector, colors: IslandColors, d: Dims, primary: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(38.dp * d.scale)
+            .clip(CircleShape)
+            .background(if (primary) colors.accent else colors.text.copy(alpha = 0.1f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = if (primary) colors.bg else colors.text, modifier = Modifier.size(19.dp * d.scale))
     }
 }

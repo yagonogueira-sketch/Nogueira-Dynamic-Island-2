@@ -17,7 +17,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 
 > Troque `com.seupacote.dynamicisland` pelo seu pacote antes de publicar.
 
-## O que o app faz (v2.0)
+## O que o app faz (v2.1)
 
 | Recurso | Como funciona |
 |---|---|
@@ -29,6 +29,13 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 | **Foco e bem-estar** | Cronômetro de foco com pausa automática e cronômetro livre (aparecem na pílula). Se o celular fica parado 40 min, a ilha lembra de andar e beber água (com horário de silêncio). |
 | **Música** | Spotify, YouTube e YouTube Music: capa, música, artista e controles na ilha; os olhos balançam no ritmo. |
 | **Tela bloqueada** | Só os olhos, olhando para frente, sem notificações. Senha certa → olhos sorrindo; senha errada → bravos; ao desbloquear → piscadinha do olho direito. |
+| **Aviso novo (v2.1)** | Os olhos ficam em cima, olhando para baixo, e o ícone do app e o nome do contato aparecem embaixo. Avisos da agenda trazem o horário e os próximos compromissos do dia. |
+| **Pesquisar seleção** | Selecione uma palavra ou frase: a ilha pergunta se quer pesquisar com a IA (serviço de acessibilidade). Em qualquer app também dá para usar o menu "Perguntar à Ilha". |
+| **Modo foco** | Olhos vermelhos e a borda da ilha conta o tempo restante. O guardião do foco avisa se você abrir redes sociais ou jogos. |
+| **Música e vídeo** | Notas musicais passam no fundo da ilha; botão ✨ para a IA contar sobre a música. Com vídeo tocando, a ilha diminui e os olhos olham para baixo, assistindo. |
+| **Downloads** | A borda carrega junto com a porcentagem do download, com letras caindo estilo Matrix ao fundo. |
+| **Card compacto** | Um toque abre um retângulo com hora, aviso, música, foco, download, agenda e atalhos. |
+| **Qualquer aparelho** | O tamanho se adapta à tela (celular ou tablet), a ilha se alinha à câmera frontal e se reposiciona ao girar a tela. |
 
 ### Gestos
 - **Toque**: abre/fecha · **Deslizar para baixo**: expande · **para cima**: recolhe

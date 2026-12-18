@@ -2,5 +2,6 @@
 <resources>
     <string name="app_name">Ilha Dinâmica</string>
     <string name="accessibility_label">Ilha Dinâmica (tela bloqueada)</string>
-    <string name="accessibility_description">Permite que a Ilha Dinâmica apareça sobre a tela bloqueada quando chega uma notificação. O app não lê o conteúdo das telas nem o que você digita.</string>
+    <string name="accessibility_description">Mostra os olhos da Ilha Dinâmica sobre a tela bloqueada, percebe qual app está aberto (para reagir e proteger o modo foco) e lê apenas o texto que você seleciona, para oferecer a pesquisa com IA. Nada é enviado sem você tocar em Pesquisar.</string>
+    <string name="ask_island">Perguntar à Ilha</string>
 </resources>

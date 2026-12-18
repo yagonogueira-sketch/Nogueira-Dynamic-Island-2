@@ -37,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +52,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.CalendarState
+import com.seupacote.dynamicisland.data.DownloadInfo
+import com.seupacote.dynamicisland.data.DownloadState
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandNotification
 import com.seupacote.dynamicisland.data.IslandStateManager
@@ -58,6 +61,8 @@ import com.seupacote.dynamicisland.data.NotifKind
 import com.seupacote.dynamicisland.service.DynamicIslandService
 import com.seupacote.dynamicisland.service.IslandAccessibilityService
 import com.seupacote.dynamicisland.service.IslandAdminReceiver
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -169,12 +174,23 @@ fun HomeScreen(onOpenNotifications: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(14.dp))
+            val scope = rememberCoroutineScope()
             Text("Testar na ilha", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(6.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = { demo(ctx, NotifKind.MESSAGE); previewKind = AnimKind.MESSAGE.ordinal; previewTick++ }, label = { Text("Mensagem") })
                 AssistChip(onClick = { demo(ctx, NotifKind.CALENDAR); previewKind = AnimKind.ALERT.ordinal; previewTick++ }, label = { Text("Reunião") })
                 AssistChip(onClick = { demo(ctx, NotifKind.WELLBEING); previewKind = AnimKind.LOOK_AROUND.ordinal; previewTick++ }, label = { Text("Bem-estar") })
+                AssistChip(onClick = { IslandStateManager.askSearch("Ilha Dinâmica no Android", "Teste") }, label = { Text("Pesquisa") })
+                AssistChip(onClick = {
+                    scope.launch {
+                        for (p in 0..100 step 4) {
+                            DownloadState.update(DownloadInfo("demo", "arquivo-teste.zip", "Teste", p / 100f))
+                            delay(250L)
+                        }
+                        DownloadState.clear("demo")
+                    }
+                }, label = { Text("Download") })
                 AssistChip(onClick = { play(AnimKind.HAPPY) }, label = { Text("Senha certa") })
                 AssistChip(onClick = { play(AnimKind.ANGRY) }, label = { Text("Senha errada") })
                 AssistChip(onClick = { play(AnimKind.WINK_RIGHT) }, label = { Text("Desbloqueou") })
@@ -204,8 +220,8 @@ fun HomeScreen(onOpenNotifications: () -> Unit) {
                 }
             }
             PermissionRow(
-                "Olhos na tela bloqueada",
-                "Ative “Ilha Dinâmica (tela bloqueada)” em Acessibilidade.",
+                "Acessibilidade",
+                "Ative “Ilha Dinâmica” em Acessibilidade: olhos na tela bloqueada, pesquisa do texto selecionado e reações aos apps.",
                 perms.accessibility
             ) { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             PermissionRow(
@@ -240,6 +256,7 @@ fun HomeScreen(onOpenNotifications: () -> Unit) {
             Text("• Deslize para baixo: expande • para cima: recolhe", style = MaterialTheme.typography.bodyMedium)
             Text("• Toque longo: falar com a IA (voz)", style = MaterialTheme.typography.bodyMedium)
             Text("• Incline o celular: os olhos acompanham", style = MaterialTheme.typography.bodyMedium)
+            Text("• Selecione um texto e toque em “Perguntar à Ilha” para pesquisar com a IA", style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(16.dp))
     }

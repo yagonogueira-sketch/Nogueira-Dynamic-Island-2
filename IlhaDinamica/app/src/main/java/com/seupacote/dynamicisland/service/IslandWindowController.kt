@@ -2,6 +2,8 @@ package com.seupacote.dynamicisland.service
 
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -124,6 +126,7 @@ class IslandWindowController(
         }
         ContextCompat.registerReceiver(context, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         ambient.start()
+        context.registerComponentCallbacks(configCallbacks)
         watchers.start(lifecycleScope)
 
         // Reposiciona a ilha ao vivo quando o usuário mexe nos ajustes de posição
@@ -144,10 +147,38 @@ class IslandWindowController(
         val v = view ?: return
         runCatching { context.unregisterReceiver(screenReceiver) }
         ambient.stop()
+        runCatching { context.unregisterComponentCallbacks(configCallbacks) }
         watchers.stop()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         runCatching { windowManager.removeViewImmediate(v) }
         view = null
+    }
+
+    /** Distância horizontal entre o centro da tela e o furo/recorte da câmera (0 se não houver). */
+    private fun cameraOffsetPx(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
+        return runCatching {
+            val metrics = windowManager.currentWindowMetrics
+            val cutout = metrics.windowInsets.displayCutout ?: return 0
+            val rect = cutout.boundingRectTop
+            if (rect.isEmpty) return 0
+            val screenCenter = metrics.bounds.width() / 2
+            val offset = rect.centerX() - screenCenter
+            // Recortes largos (notch) já ficam no centro; só ajusta furos pequenos fora do centro
+            if (kotlin.math.abs(offset) < metrics.bounds.width() / 20) 0 else offset
+        }.getOrDefault(0)
+    }
+
+    /** Reposiciona ao girar a tela, dobrar/desdobrar ou mudar o tamanho da fonte. */
+    private val configCallbacks = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            val st = Graph.settings.state.value
+            applyOffsets(st.position, st.offsetXDp, st.offsetYDp, st.belowStatusBar)
+            view?.let { v -> runCatching { windowManager.updateViewLayout(v, params) } }
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = Unit
     }
 
     /** Altura da barra de status (relógio, câmera, bateria...). */
@@ -174,7 +205,8 @@ class IslandWindowController(
         when (position) {
             IslandPosition.CENTER -> {
                 params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                params.x = (xDp * density).roundToInt()
+                // Em aparelhos com a câmera fora do centro, alinha a ilha com o furo da câmera
+                params.x = (xDp * density).roundToInt() + cameraOffsetPx()
             }
             IslandPosition.LEFT -> {
                 params.gravity = Gravity.TOP or Gravity.START

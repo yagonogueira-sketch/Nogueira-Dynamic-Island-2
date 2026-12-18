@@ -6,7 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.serialization.Serializable
 
 /** De onde veio o aviso mostrado na ilha. */
-enum class NotifKind { MESSAGE, CALENDAR, TASK, WELLBEING, FOCUS, MUSIC }
+enum class NotifKind { MESSAGE, CALENDAR, TASK, WELLBEING, FOCUS, MUSIC, SEARCH, DOWNLOAD }
 
 /** Aviso já "traduzido" para a ilha. Não é serializado (vive só em memória). */
 data class IslandNotification(
@@ -116,9 +116,11 @@ data class IslandSettings(
     val textColor: Long = 0xFFFFFFFF,
     /** Altura da pílula minimizada (a largura é ~2x, para caber os dois olhos). */
     val collapsedSizeDp: Int = 34,
-    val peekWidthDp: Int = 310,
+    val peekWidthDp: Int = 250,
     val peekHeightDp: Int = 58,
-    val expandedWidthDp: Int = 360,
+    val expandedWidthDp: Int = 320,
+    /** Ajusta o tamanho da ilha à tela (celular, tablet, dobrável). */
+    val autoScale: Boolean = true,
     val position: IslandPosition = IslandPosition.CENTER,
     val belowStatusBar: Boolean = true,
     val offsetXDp: Int = 0,
@@ -160,9 +162,23 @@ data class IslandSettings(
     val focusMinutes: Int = 25,
     val breakMinutes: Int = 5,
 
-    // Música
+    // Música e vídeo
     val musicEnabled: Boolean = true,
     val musicAnyPlayer: Boolean = false,
+    val musicNotes: Boolean = true,
+    val watchVideos: Boolean = true,
+
+    // Foco
+    val focusRedEyes: Boolean = true,
+    /** Avisa quando você abre um app que distrai durante o foco. */
+    val focusGuard: Boolean = true,
+
+    // Downloads
+    val downloadProgress: Boolean = true,
+    val matrixEffect: Boolean = true,
+
+    // Pesquisa do texto selecionado
+    val selectionSearch: Boolean = true,
 
     // Reações ao que você está fazendo
     val ambientReactions: Boolean = true,

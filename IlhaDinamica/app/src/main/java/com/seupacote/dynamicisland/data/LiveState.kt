@@ -22,6 +22,8 @@ data class MediaInfo(
     val positionMs: Long,
     val positionAt: Long,
     val speed: Float,
+    /** Vídeo (YouTube, Netflix...): a ilha diminui e fica "assistindo". */
+    val isVideo: Boolean = false,
 ) {
     /** Posição estimada agora (a sessão só informa quando muda). */
     fun currentPosition(now: Long = System.currentTimeMillis()): Long {
@@ -183,4 +185,44 @@ object CalendarState {
     val upcoming: StateFlow<List<CalEvent>> = _upcoming.asStateFlow()
 
     fun update(list: List<CalEvent>) { _upcoming.value = list }
+}
+
+// ------------------------------------------------------------------
+// Download em andamento (lido das notificações com barra de progresso)
+// ------------------------------------------------------------------
+
+data class DownloadInfo(
+    val key: String,
+    val title: String,
+    val appName: String,
+    /** 0..1, ou -1 quando não dá para saber a porcentagem. */
+    val fraction: Float,
+)
+
+object DownloadState {
+    private val _info = MutableStateFlow<DownloadInfo?>(null)
+    val info: StateFlow<DownloadInfo?> = _info.asStateFlow()
+
+    fun update(info: DownloadInfo?) { _info.value = info }
+
+    fun clear(key: String) { if (_info.value?.key == key) _info.value = null }
+}
+
+// ------------------------------------------------------------------
+// App em primeiro plano (pela Acessibilidade) — contexto para a IA
+// ------------------------------------------------------------------
+
+object AppState {
+    private val _current = MutableStateFlow<String?>(null)
+    val current: StateFlow<String?> = _current.asStateFlow()
+
+    /** Últimos apps usados (pacote → nome), do mais recente para o mais antigo. */
+    val recent = ArrayDeque<Pair<String, String>>()
+
+    fun set(pkg: String, label: String) {
+        _current.value = pkg
+        recent.removeAll { it.first == pkg }
+        recent.addFirst(pkg to label)
+        while (recent.size > 8) recent.removeLast()
+    }
 }

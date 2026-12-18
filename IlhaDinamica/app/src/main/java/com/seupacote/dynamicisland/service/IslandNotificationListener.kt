@@ -9,6 +9,9 @@ import android.service.notification.StatusBarNotification
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import com.seupacote.dynamicisland.data.AppFilterMode
+import com.seupacote.dynamicisland.data.DownloadInfo
+import com.seupacote.dynamicisland.data.DownloadState
+import com.seupacote.dynamicisland.data.NotifKind
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandNotification
 import com.seupacote.dynamicisland.data.IslandStateManager
@@ -38,6 +41,9 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val settings = Graph.settings.state.value
         val n = sbn.notification
+
+        // Downloads (qualquer app): a borda da ilha acompanha a porcentagem
+        if (settings.downloadProgress && trackDownload(sbn)) return
 
         // Filtro de apps escolhido na personalização
         when (settings.appFilterMode) {
@@ -108,6 +114,62 @@ class IslandNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
         IslandStateManager.removeByKey(sbn.key)
+        val d = DownloadState.info.value
+        if (d != null && d.key == sbn.key) {
+            DownloadState.clear(sbn.key)
+            if (d.fraction >= 0.9f) downloadDone(d.title, d.appName)
+        }
+    }
+
+    /** Notificação com barra de progresso de download? Atualiza a ilha e retorna true. */
+    private fun trackDownload(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification
+        val extras = n.extras
+        val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val progress = extras.getInt(Notification.EXTRA_PROGRESS, 0)
+        val indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        if (max <= 0 && !indeterminate) {
+            // Terminou (a notificação perdeu a barra)
+            val d = DownloadState.info.value
+            if (d != null && d.key == sbn.key) {
+                DownloadState.clear(sbn.key)
+                downloadDone(d.title, d.appName)
+            }
+            return false
+        }
+        val title = (extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "").trim()
+        val text = (extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: "").trim()
+        val words = (title + " " + text).lowercase()
+        val looksLikeDownload = n.category == Notification.CATEGORY_PROGRESS ||
+            sbn.packageName in DOWNLOAD_APPS ||
+            listOf("download", "baixando", "transferindo", "instalando", "atualizando", "%").any { it in words }
+        if (!looksLikeDownload) return false
+
+        val appName = runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+        }.getOrDefault(sbn.packageName)
+        val fraction = if (indeterminate || max <= 0) -1f else (progress.toFloat() / max).coerceIn(0f, 1f)
+        DownloadState.update(DownloadInfo(sbn.key, title.ifBlank { appName }, appName, fraction))
+        if (fraction >= 1f) {
+            DownloadState.clear(sbn.key)
+            downloadDone(title.ifBlank { appName }, appName)
+        }
+        return true
+    }
+
+    private var lastDoneKey: String? = null
+
+    private fun downloadDone(title: String, appName: String) {
+        val key = "download:$title"
+        if (key == lastDoneKey) return
+        lastDoneKey = key
+        IslandStateManager.onNewNotification(
+            IslandNotification(
+                key = key, packageName = packageName, appName = appName,
+                title = "Download concluído", text = title, postedAt = System.currentTimeMillis(),
+                kind = NotifKind.DOWNLOAD,
+            )
+        )
     }
 
     private fun isSilent(sbn: StatusBarNotification): Boolean {
@@ -161,6 +223,12 @@ class IslandNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        private val DOWNLOAD_APPS = setOf(
+            "com.android.providers.downloads", "com.android.vending", "com.android.chrome",
+            "com.google.android.apps.docs", "org.telegram.messenger", "com.brave.browser",
+            "org.mozilla.firefox", "com.sec.android.app.sbrowser", "com.microsoft.emmx",
+        )
+
         @Volatile
         var instance: IslandNotificationListener? = null
             private set

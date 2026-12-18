@@ -142,6 +142,17 @@ fun FocusScreen() {
             }
         }
 
+        SectionCard("Modo foco na ilha") {
+            SettingSwitch("Olhos vermelhos no foco", "A borda da ilha conta o tempo que falta", s.focusRedEyes) { v ->
+                Graph.settings.update { it.copy(focusRedEyes = v) }
+            }
+            SettingSwitch(
+                "Guardião do foco",
+                "Avisa quando você abre redes sociais ou jogos durante o foco (requer o serviço de acessibilidade)",
+                s.focusGuard
+            ) { v -> Graph.settings.update { it.copy(focusGuard = v) } }
+        }
+
         // ---------------- Bem-estar ----------------
         SectionCard("Bem-estar") {
             SettingSwitch(

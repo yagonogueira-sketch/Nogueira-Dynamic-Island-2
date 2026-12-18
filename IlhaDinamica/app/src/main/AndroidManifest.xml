@@ -61,12 +61,19 @@
         <!-- Conversa rápida com a IA, aberta pela ilha -->
         <activity
             android:name=".AssistantActivity"
-            android:exported="false"
+            android:exported="true"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/Theme.Island.Translucent"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <!-- Aparece no menu quando você seleciona um texto em qualquer app -->
+            <intent-filter android:label="@string/ask_island">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
 
         <!-- Ilha como sobreposição comum (não aparece por cima do bloqueio de tela) -->
         <service

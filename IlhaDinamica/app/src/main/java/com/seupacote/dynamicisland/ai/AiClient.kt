@@ -38,17 +38,20 @@ object AiClient {
         settings: IslandSettings,
         systemPrompt: String,
         history: List<ChatMessage>,
+        webSearch: Boolean = false,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val turns = history.filterNot { it.isError }
             when (settings.aiProvider) {
-                AiProvider.GEMINI -> gemini(settings, systemPrompt, turns)
-                AiProvider.CLAUDE -> claude(settings, systemPrompt, turns)
+                AiProvider.GEMINI -> runCatching { gemini(settings, systemPrompt, turns, webSearch) }
+                    .getOrElse { if (webSearch) gemini(settings, systemPrompt, turns, false) else throw it }
+                AiProvider.CLAUDE -> runCatching { claude(settings, systemPrompt, turns, webSearch) }
+                    .getOrElse { if (webSearch) claude(settings, systemPrompt, turns, false) else throw it }
             }
         }
     }
 
-    private fun gemini(s: IslandSettings, system: String, turns: List<ChatMessage>): String {
+    private fun gemini(s: IslandSettings, system: String, turns: List<ChatMessage>, webSearch: Boolean): String {
         require(s.geminiKey.isNotBlank()) { "Configure sua chave da API do Gemini na aba IA." }
         val body = buildJsonObject {
             putJsonObject("systemInstruction") {
@@ -63,6 +66,8 @@ object AiClient {
                 }
             }
             putJsonObject("generationConfig") { put("maxOutputTokens", 1024) }
+            // Pesquisa no Google (respostas atualizadas)
+            if (webSearch) putJsonArray("tools") { addJsonObject { putJsonObject("google_search") { } } }
         }
         val req = Request.Builder()
             .url("https://generativelanguage.googleapis.com/v1beta/models/${s.geminiModel.trim()}:generateContent")
@@ -79,7 +84,7 @@ object AiClient {
             ?: error("O Gemini não retornou texto (talvez bloqueado por filtro de segurança).")
     }
 
-    private fun claude(s: IslandSettings, system: String, turns: List<ChatMessage>): String {
+    private fun claude(s: IslandSettings, system: String, turns: List<ChatMessage>, webSearch: Boolean): String {
         require(s.claudeKey.isNotBlank()) { "Configure sua chave da API do Claude na aba IA." }
         // A API exige que a conversa comece com o usuário.
         val cleaned = turns.dropWhile { !it.fromUser }
@@ -87,6 +92,16 @@ object AiClient {
             put("model", s.claudeModel.trim())
             put("max_tokens", 1024)
             put("system", system)
+            // Pesquisa na web (se a sua organização na Anthropic permitir)
+            if (webSearch) {
+                putJsonArray("tools") {
+                    addJsonObject {
+                        put("type", "web_search_20250305")
+                        put("name", "web_search")
+                        put("max_uses", 3)
+                    }
+                }
+            }
             putJsonArray("messages") {
                 cleaned.forEach { m ->
                     addJsonObject {

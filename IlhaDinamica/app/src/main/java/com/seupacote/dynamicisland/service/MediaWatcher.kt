@@ -30,6 +30,14 @@ object MediaWatcher {
         "com.google.android.apps.youtube.music",
     )
 
+    /** Apps de vídeo: a ilha diminui e os olhos ficam "assistindo". */
+    private val VIDEO_APPS = setOf(
+        "com.google.android.youtube", "com.netflix.mediaclient", "com.amazon.avod.thirdpartyclient",
+        "com.disney.disneyplus", "com.wbd.stream", "com.hbo.hbonow", "com.globo.globotv",
+        "com.google.android.videos", "com.plexapp.android", "org.videolan.vlc", "com.mxtech.videoplayer.ad",
+        "tv.twitch.android.app", "com.crunchyroll.crunchyroid", "com.apple.atve.androidtv.appletv",
+    )
+
     private val handler = Handler(Looper.getMainLooper())
     private var msm: MediaSessionManager? = null
     private var listenerComponent: ComponentName? = null
@@ -87,7 +95,9 @@ object MediaWatcher {
             MediaState.update(null)
             return
         }
-        val allowed = list.orEmpty().filter { s.musicAnyPlayer || it.packageName in MUSIC_APPS }
+        val allowed = list.orEmpty().filter {
+            s.musicAnyPlayer || it.packageName in MUSIC_APPS || (s.watchVideos && it.packageName in VIDEO_APPS)
+        }
         val best = allowed.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: allowed.firstOrNull()
         if (best?.sessionToken != current?.sessionToken) {
             detach()
@@ -140,6 +150,7 @@ object MediaWatcher {
             positionMs = st?.position ?: 0L,
             positionAt = System.currentTimeMillis(),
             speed = st?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
+            isVideo = c.packageName in VIDEO_APPS,
         )
         val prev = MediaState.info.value
         MediaState.update(info)
@@ -147,7 +158,7 @@ object MediaWatcher {
         if (!playing) IslandStateManager.removeByKey("music")
 
         // Música nova começou: mostra "Tocando agora" na ilha
-        if (playing && (prev == null || !prev.playing || prev.title != title)) {
+        if (playing && !info.isVideo && (prev == null || !prev.playing || prev.title != title)) {
             IslandStateManager.onNewNotification(
                 IslandNotification(
                     key = "music",

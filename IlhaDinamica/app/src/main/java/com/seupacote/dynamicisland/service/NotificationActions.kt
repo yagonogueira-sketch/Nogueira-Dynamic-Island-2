@@ -105,6 +105,17 @@ object NotificationActions {
         IslandStateManager.collapse()
     }
 
+    /** Pesquisa com a IA o texto selecionado (ou uma pergunta pronta, como "sobre esta música"). */
+    fun searchWithAi(context: Context, text: String) {
+        context.startActivity(
+            Intent(context, AssistantActivity::class.java)
+                .putExtra(AssistantActivity.EXTRA_QUERY, text)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        )
+        IslandStateManager.removeByKey("search")
+        IslandStateManager.collapse()
+    }
+
     fun openMain(context: Context, tab: String) {
         context.startActivity(
             Intent(context, MainActivity::class.java)

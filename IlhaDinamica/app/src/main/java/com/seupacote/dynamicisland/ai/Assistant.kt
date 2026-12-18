@@ -49,8 +49,17 @@ Você pode EXECUTAR ações no celular. Para isso, além da resposta, escreva um
 Regras: "hora" (HH:mm), "diaria" e "prioridade" (baixa, normal, alta) são opcionais. Use datas no formato AAAA-MM-DDTHH:mm.
 Só peça ações quando o usuário quiser que algo seja feito. Nunca explique o formato @acao para o usuário; a resposta em si deve ser curta e natural, pois pode ser lida em voz alta."""
 
+    /** Pesquisa um texto selecionado (com busca na web quando possível). */
+    suspend fun search(context: Context, selected: String): String =
+        ask(
+            context,
+            "Pesquise e explique de forma curta e clara: \"$selected\". Se for uma palavra, dê o significado; " +
+                "se for um nome, lugar, produto ou assunto, diga o que é e o mais importante sobre ele.",
+            webSearch = true
+        )
+
     /** Envia [text] para a IA, executa as ações pedidas e devolve a resposta (sem as linhas de ação). */
-    suspend fun ask(context: Context, text: String): String {
+    suspend fun ask(context: Context, text: String, webSearch: Boolean = false): String {
         val clean = text.trim()
         if (clean.isEmpty() || loading) return ""
         messages += ChatMessage(true, clean)
@@ -58,7 +67,7 @@ Só peça ações quando o usuário quiser que algo seja feito. Nunca explique o
         IslandStateManager.react(AnimKind.LOOK_AROUND) // "pensando"
 
         val settings = Graph.settings.state.value
-        val result = AiClient.chat(settings, Persona.prompt(settings) + "\n" + ACTIONS, messages.toList().takeLast(20))
+        val result = AiClient.chat(settings, Persona.prompt(settings) + "\n" + ACTIONS, messages.toList().takeLast(20), webSearch)
         loading = false
 
         return result.fold(

@@ -8,10 +8,16 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.content.pm.ApplicationInfo
 import android.os.PowerManager
 import androidx.compose.ui.geometry.Offset
 import androidx.core.content.ContextCompat
 import com.seupacote.dynamicisland.data.AnimKind
+import com.seupacote.dynamicisland.data.AppState
+import com.seupacote.dynamicisland.data.FocusMode
+import com.seupacote.dynamicisland.data.FocusTimer
+import com.seupacote.dynamicisland.data.IslandNotification
+import com.seupacote.dynamicisland.data.NotifKind
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandStateManager
 import com.seupacote.dynamicisland.data.MotionState
@@ -121,13 +127,54 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
 
     companion object {
         private var lastPackage: String? = null
+        private val guardWarned = HashMap<String, Long>()
 
-        /** Chamado pelo serviço de Acessibilidade quando outro app vem para a frente. */
-        fun onAppOpened(packageName: String?) {
+        /** Apps que costumam distrair durante o foco. */
+        private val DISTRACTING = setOf(
+            "com.instagram.android", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
+            "com.facebook.katana", "com.twitter.android", "com.google.android.youtube",
+            "com.kwai.video", "com.reddit.frontpage", "com.netflix.mediaclient", "com.snapchat.android",
+            "com.pinterest", "tv.twitch.android.app",
+        )
+
+        /**
+         * Chamado pelo serviço de Acessibilidade quando outro app vem para a frente.
+         * Os olhos reagem e a IA passa a saber em que app você está.
+         */
+        fun onAppOpened(context: Context, packageName: String?) {
             if (packageName == null || packageName == lastPackage) return
+            // Teclado, sistema e a própria ilha não contam
+            if (packageName == context.packageName || packageName == "com.android.systemui" ||
+                packageName.contains("inputmethod") || packageName.contains("keyboard")
+            ) return
             lastPackage = packageName
-            if (packageName.contains("camera", ignoreCase = true)) {
-                IslandStateManager.ambient(AnimKind.SURPRISED, cooldownMs = 30_000L)
+            val pm = context.packageManager
+            val info = runCatching { pm.getApplicationInfo(packageName, 0) }.getOrNull()
+            val label = info?.let { pm.getApplicationLabel(it).toString() } ?: packageName
+            AppState.set(packageName, label)
+
+            val s = Graph.settings.state.value
+            val focus = FocusTimer.state.value
+            when {
+                // Proteção do foco: abriu um app que distrai
+                s.focusGuard && focus.running && !focus.paused && focus.mode == FocusMode.FOCUS && packageName in DISTRACTING -> {
+                    val now = System.currentTimeMillis()
+                    if (now - (guardWarned[packageName] ?: 0L) > 120_000L) {
+                        guardWarned[packageName] = now
+                        IslandStateManager.onNewNotification(
+                            IslandNotification(
+                                key = "guard:$packageName", packageName = context.packageName, appName = "Foco",
+                                title = "Ei, você está no foco! ⏱", text = "Faltam ${focus.label()} • feche o $label",
+                                postedAt = now, kind = NotifKind.FOCUS,
+                            )
+                        )
+                        IslandStateManager.react(AnimKind.ANGRY)
+                    }
+                }
+                packageName.contains("camera", ignoreCase = true) ->
+                    IslandStateManager.ambient(AnimKind.SURPRISED, cooldownMs = 30_000L)
+                info?.category == ApplicationInfo.CATEGORY_GAME ->
+                    IslandStateManager.ambient(AnimKind.SURPRISED, cooldownMs = 5 * 60_000L)
             }
         }
     }

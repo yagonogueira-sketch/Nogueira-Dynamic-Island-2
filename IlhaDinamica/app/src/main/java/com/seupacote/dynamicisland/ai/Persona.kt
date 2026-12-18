@@ -1,6 +1,9 @@
 package com.seupacote.dynamicisland.ai
 
+import com.seupacote.dynamicisland.data.AppState
 import com.seupacote.dynamicisland.data.CalendarState
+import com.seupacote.dynamicisland.data.FocusTimer
+import com.seupacote.dynamicisland.data.MediaState
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandSettings
 import java.text.SimpleDateFormat
@@ -34,6 +37,14 @@ object Persona {
                 if (e.location.isNotBlank()) append(" (${e.location.take(60)})")
                 append("\n")
             }
+            AppState.recent.firstOrNull()?.let { append("APP ABERTO AGORA: ${it.second}\n") }
+            if (AppState.recent.size > 1) append("APPS USADOS RECENTEMENTE: ${AppState.recent.drop(1).joinToString { it.second }}\n")
+            MediaState.info.value?.let { m ->
+                append(if (m.isVideo) "ASSISTINDO: " else "OUVINDO: ")
+                append("${m.title}${if (m.artist.isNotBlank()) " — " + m.artist else ""} (${m.appName})\n")
+            }
+            val f = FocusTimer.state.value
+            if (f.running) append("MODO FOCO: ativo, ${f.label()} ${if (f.mode == com.seupacote.dynamicisland.data.FocusMode.STOPWATCH) "decorridos" else "restantes"}\n")
             append("TAREFAS:\n")
             if (tasks.isEmpty()) append("- (nenhuma)\n")
             tasks.take(25).forEach { t ->

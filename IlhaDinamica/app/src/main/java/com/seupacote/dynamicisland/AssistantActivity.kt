@@ -30,6 +30,10 @@ class AssistantActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val voice = intent.getBooleanExtra(EXTRA_VOICE, false) && savedInstanceState == null
+        // Texto selecionado: vem da ilha (EXTRA_QUERY) ou do menu de seleção de texto do Android
+        val query = if (savedInstanceState != null) null else
+            intent.getStringExtra(EXTRA_QUERY)
+                ?: intent.getCharSequenceExtra(android.content.Intent.EXTRA_PROCESS_TEXT)?.toString()
 
         setContent {
             IslandTheme {
@@ -53,7 +57,8 @@ class AssistantActivity : ComponentActivity() {
                                 .padding(16.dp)
                                 .heightIn(max = 520.dp),
                             compact = true,
-                            autoVoice = voice,
+                            autoVoice = voice && query == null,
+                            autoSearch = query,
                             onClose = { finish() }
                         )
                     }
@@ -64,5 +69,6 @@ class AssistantActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_VOICE = "voice"
+        const val EXTRA_QUERY = "query"
     }
 }

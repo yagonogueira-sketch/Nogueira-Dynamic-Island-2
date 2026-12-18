@@ -116,14 +116,19 @@ object IslandStateManager {
                 flood -> AnimKind.ANGRY
                 n.kind == NotifKind.CALENDAR || n.kind == NotifKind.TASK -> AnimKind.ALERT
                 n.kind == NotifKind.WELLBEING -> AnimKind.LOOK_AROUND
-                n.kind == NotifKind.FOCUS -> AnimKind.HAPPY
+                n.kind == NotifKind.FOCUS || n.kind == NotifKind.DOWNLOAD -> AnimKind.HAPPY
+                n.kind == NotifKind.SEARCH -> AnimKind.SURPRISED
                 n.isGroup -> AnimKind.GROUP
                 else -> AnimKind.MESSAGE
             }
         )
         if (_mode.value != IslandMode.EXPANDED) {
             _mode.value = IslandMode.NOTIFICATION_PEEK
-            scheduleCollapse(settings().peekDurationSec * 1000L)
+            // Pergunta de pesquisa e resumo da agenda ficam um pouco mais na tela
+            val secs = if (n.kind == NotifKind.SEARCH || n.kind == NotifKind.CALENDAR) {
+                maxOf(9, settings().peekDurationSec)
+            } else settings().peekDurationSec
+            scheduleCollapse(secs * 1000L)
         } else {
             scheduleCollapse(settings().expandedTimeoutSec * 1000L)
         }
@@ -147,6 +152,28 @@ object IslandStateManager {
 
     fun next() { _index.update { (it + 1).coerceAtMost(_active.value.size - 1).coerceAtLeast(0) }; touch() }
     fun previous() { _index.update { (it - 1).coerceAtLeast(0) }; touch() }
+
+    // ---------- Pesquisa do texto selecionado ----------
+
+    private var lastSearchText: String? = null
+    private var lastSearchAt = 0L
+
+    /** Pergunta na ilha se quer pesquisar o texto que você selecionou. */
+    fun askSearch(text: String, appName: String) {
+        val clean = text.trim().replace(Regex("\\s+"), " ")
+        if (clean.length < 2 || clean.length > 300) return
+        val now = System.currentTimeMillis()
+        if (clean == lastSearchText && now - lastSearchAt < 20_000L) return
+        lastSearchText = clean
+        lastSearchAt = now
+        onNewNotification(
+            IslandNotification(
+                key = "search", packageName = "search", appName = appName,
+                title = clean, text = "Pesquisar com a IA?", postedAt = now,
+                kind = NotifKind.SEARCH, displayName = clean,
+            )
+        )
+    }
 
     // ---------- Modos ----------
 

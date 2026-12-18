@@ -106,6 +106,7 @@ fun AssistantPanel(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     autoVoice: Boolean = false,
+    autoSearch: String? = null,
     onClose: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
@@ -116,17 +117,18 @@ fun AssistantPanel(
     var input by rememberSaveable { mutableStateOf("") }
     val tts = rememberTts(ctx)
 
+    fun speak(reply: String) {
+        if (Graph.settings.state.value.voiceReplies && reply.isNotBlank()) {
+            tts?.speak(reply.replace(Regex("[*#_`]"), ""), TextToSpeech.QUEUE_FLUSH, null, "ilha-${System.currentTimeMillis()}")
+        }
+    }
+
     fun send(text: String) {
         val clean = text.trim()
         if (clean.isEmpty() || Assistant.loading) return
         input = ""
         tts?.stop()
-        scope.launch {
-            val reply = Assistant.ask(ctx, clean)
-            if (Graph.settings.state.value.voiceReplies && reply.isNotBlank()) {
-                tts?.speak(reply.replace(Regex("[*#_`]"), ""), TextToSpeech.QUEUE_FLUSH, null, "ilha-${System.currentTimeMillis()}")
-            }
-        }
+        scope.launch { speak(Assistant.ask(ctx, clean)) }
     }
 
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -149,6 +151,11 @@ fun AssistantPanel(
     }
 
     LaunchedEffect(Unit) { if (autoVoice) listen() }
+    // Pesquisa do texto selecionado (vinda da ilha ou do menu "Perguntar à Ilha")
+    LaunchedEffect(autoSearch) {
+        val q = autoSearch?.trim()
+        if (!q.isNullOrEmpty()) speak(Assistant.search(ctx, q))
+    }
     LaunchedEffect(Assistant.messages.size) {
         if (Assistant.messages.isNotEmpty()) listState.animateScrollToItem(Assistant.messages.size - 1)
     }

@@ -188,11 +188,35 @@ fun EyesScreen() {
             SettingSwitch("Borda brilhante", null, s.outlineGlow) { v -> Graph.settings.update { it.copy(outlineGlow = v) } }
         }
 
+        SectionCard("Ilha: efeitos") {
+            SettingSwitch("Notas musicais de fundo", "Notas passando na ilha enquanto toca música", s.musicNotes) { v ->
+                Graph.settings.update { it.copy(musicNotes = v) }
+            }
+            SettingSwitch("Assistir vídeos", "Com filme ou vídeo tocando, a ilha diminui e os olhos olham para baixo", s.watchVideos) { v ->
+                Graph.settings.update { it.copy(watchVideos = v) }
+            }
+            SettingSwitch("Progresso de download", "A borda da ilha carrega junto com a porcentagem do download", s.downloadProgress) { v ->
+                Graph.settings.update { it.copy(downloadProgress = v) }
+            }
+            SettingSwitch("Letras caindo (Matrix)", "Fundo de letras caindo durante o download", s.matrixEffect) { v ->
+                Graph.settings.update { it.copy(matrixEffect = v) }
+            }
+            SettingSwitch(
+                "Pesquisar texto selecionado",
+                "Ao selecionar uma palavra ou frase, a ilha pergunta se você quer pesquisar com a IA (requer o serviço de acessibilidade)",
+                s.selectionSearch
+            ) { v -> Graph.settings.update { it.copy(selectionSearch = v) } }
+        }
+
         SectionCard("Ilha: tamanho e posição") {
             SettingSlider("Altura da pílula", s.collapsedSizeDp, 24..48, " dp") { v -> Graph.settings.update { it.copy(collapsedSizeDp = v) } }
             SettingSlider("Largura do aviso", s.peekWidthDp, 220..380, " dp") { v -> Graph.settings.update { it.copy(peekWidthDp = v) } }
-            SettingSlider("Altura do aviso", s.peekHeightDp, 44..76, " dp") { v -> Graph.settings.update { it.copy(peekHeightDp = v) } }
             SettingSlider("Largura do card", s.expandedWidthDp, 300..420, " dp") { v -> Graph.settings.update { it.copy(expandedWidthDp = v) } }
+            SettingSwitch(
+                "Adaptar ao aparelho",
+                "Ajusta o tamanho da ilha à tela de qualquer celular ou tablet",
+                s.autoScale
+            ) { v -> Graph.settings.update { it.copy(autoScale = v) } }
             Text("Posição", style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
