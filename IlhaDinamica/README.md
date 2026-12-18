@@ -17,7 +17,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 
 > Troque `com.seupacote.dynamicisland` pelo seu pacote antes de publicar.
 
-## O que o app faz (v2.3)
+## O que o app faz (v2.4)
 
 | Recurso | Como funciona |
 |---|---|
@@ -46,6 +46,8 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 | **Card (v2.3)** | Um toque abre as tarefas do dia; embaixo ficam os ícones de notificações, música tocando e IA. |
 | **Saudação** | Na primeira vez que abre o celular em cada período aparece BOM DIA (7h–11h59), BOA TARDE (12h–18h59) ou BOA NOITE (19h–23h59) embaixo da ilha. |
 | **Relógio do celular** | Alarmes, timer e cronômetro aparecem na ilha; o próximo alarme aparece no card. |
+| **Card (v2.4)** | Abre e fecha de forma fluida, tem borda com cor e espessura personalizáveis e fecha ao tocar fora dele. |
+| **Fundo de vidro** | Vidro escuro ou claro: a ilha fica transparente e fosca, só os olhos com cor; com o card aberto o fundo do celular fica desfocado (Android 12+). |
 
 ### Gestos
 - **Toque**: abre/fecha · **Deslizar para baixo**: expande · **para cima**: recolhe
