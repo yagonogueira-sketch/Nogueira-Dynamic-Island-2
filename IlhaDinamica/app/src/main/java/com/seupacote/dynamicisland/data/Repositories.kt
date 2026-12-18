@@ -68,6 +68,10 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    fun toggleAllowed(packageName: String) = update { s ->
+        s.copy(allowedApps = if (packageName in s.allowedApps) s.allowedApps - packageName else s.allowedApps + packageName)
+    }
+
     fun toggleBlocked(packageName: String) = update { s ->
         s.copy(blockedApps = if (packageName in s.blockedApps) s.blockedApps - packageName else s.blockedApps + packageName)
     }

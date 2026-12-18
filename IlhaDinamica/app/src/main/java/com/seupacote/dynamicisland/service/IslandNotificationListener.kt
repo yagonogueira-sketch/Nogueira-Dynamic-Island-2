@@ -8,6 +8,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
+import com.seupacote.dynamicisland.data.AppFilterMode
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandNotification
 import com.seupacote.dynamicisland.data.IslandStateManager
@@ -35,7 +36,11 @@ class IslandNotificationListener : NotificationListenerService() {
         val settings = Graph.settings.state.value
         val n = sbn.notification
 
-        if (sbn.packageName in settings.blockedApps) return
+        // Filtro de apps escolhido na personalização
+        when (settings.appFilterMode) {
+            AppFilterMode.ALL -> if (sbn.packageName in settings.blockedApps) return
+            AppFilterMode.SELECTED -> if (sbn.packageName !in settings.allowedApps) return
+        }
         if ((n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         if (settings.ignoreOngoing && (sbn.isOngoing || (n.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0)) return
         if (n.category == Notification.CATEGORY_TRANSPORT || n.category == Notification.CATEGORY_PROGRESS) {
@@ -66,6 +71,16 @@ class IslandNotificationListener : NotificationListenerService() {
 
         Graph.settings.rememberApp(sbn.packageName, appName)
 
+        // Nome do contato (ou "Remetente • Grupo" em grupos)
+        val group = isWhatsAppGroup(sbn.packageName, n, title)
+        val displayName = if (group) {
+            val groupName = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+            val sender = lastMessageSender(n)
+            listOfNotNull(sender, groupName).joinToString(" • ").ifBlank { title.ifEmpty { appName } }
+        } else {
+            title.ifEmpty { appName }
+        }
+
         val alertOnce = (n.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0 &&
             IslandStateManager.active.value.any { it.key == sbn.key }
 
@@ -80,7 +95,8 @@ class IslandNotificationListener : NotificationListenerService() {
                 appIcon = icon,
                 contentIntent = n.contentIntent,
                 replyAction = replyAction,
-                isGroup = isWhatsAppGroup(sbn.packageName, n, title),
+                isGroup = group,
+                displayName = displayName,
             ),
             alert = !alertOnce
         )
@@ -105,6 +121,28 @@ class IslandNotificationListener : NotificationListenerService() {
         if (!extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE).isNullOrBlank()) return true
         // Formato antigo: "Nome do grupo: Remetente" ou "Remetente @ Nome do grupo"
         return title.contains(": ") || title.contains(" @ ")
+    }
+
+    /** Quem mandou a última mensagem (MessagingStyle). */
+    private fun lastMessageSender(n: Notification): String? {
+        val messages: Array<Parcelable>? = if (Build.VERSION.SDK_INT >= 33) {
+            n.extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            n.extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        }
+        val last = messages?.lastOrNull() as? android.os.Bundle ?: return null
+        last.getCharSequence("sender")?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+        if (Build.VERSION.SDK_INT >= 28) {
+            val person: android.app.Person? = if (Build.VERSION.SDK_INT >= 33) {
+                last.getParcelable("sender_person", android.app.Person::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                last.getParcelable("sender_person") as? android.app.Person
+            }
+            return person?.name?.toString()
+        }
+        return null
     }
 
     /** Em apps de chat (MessagingStyle), pega o texto da última mensagem. */

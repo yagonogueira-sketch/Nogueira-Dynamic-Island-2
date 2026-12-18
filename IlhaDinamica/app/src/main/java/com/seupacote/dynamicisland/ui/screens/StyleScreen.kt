@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seupacote.dynamicisland.characters.CUSTOM_CHARACTER_ID
 import com.seupacote.dynamicisland.characters.CharacterAvatar
 import com.seupacote.dynamicisland.characters.Characters
+import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.CustomCharacterType
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandPosition
@@ -80,13 +81,13 @@ fun StyleScreen() {
 
         SectionCard("Personagem") {
             Text(
-                "Toque para escolher. Cada um tem sua própria animação ao chegar notificação.",
+                "Toque para escolher e ver a animação característica. Em mensagens de grupo eles chamam os clones; às vezes ficam surpresos ou bravos com o que você faz.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
             val ticks = remember { mutableStateMapOf<String, Int>() }
-            Characters.all.chunked(4).forEach { row ->
+            Characters.all.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { def ->
                         CharacterCell(
@@ -100,16 +101,14 @@ fun StyleScreen() {
                         ) {
                             ticks[def.id] = (ticks[def.id] ?: 0) + 1
                             Graph.settings.update { it.copy(characterId = def.id) }
-                            IslandStateManager.poke()
+                            IslandStateManager.react(AnimKind.SIGNATURE)
                         }
                     }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
                 Spacer(Modifier.height(8.dp))
             }
         }
-
-        TeamCard(s)
 
         CustomCharacterCard(s)
 
@@ -142,12 +141,17 @@ fun StyleScreen() {
                 }
             }
             Spacer(Modifier.height(8.dp))
+            SettingSwitch(
+                "Abaixo da barra de status",
+                "A bolinha fica logo abaixo do relógio, câmera e bateria",
+                s.belowStatusBar
+            ) { v -> Graph.settings.update { it.copy(belowStatusBar = v) } }
             Text(
-                "Ajuste até a bolinha ficar em volta da câmera frontal. Muda ao vivo.",
+                "Ajuste fino da posição. Muda ao vivo.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            SettingSlider("Distância do topo", s.offsetYDp, 0..120, " dp") { v -> Graph.settings.update { it.copy(offsetYDp = v) } }
+            SettingSlider("Distância extra do topo", s.offsetYDp, 0..120, " dp") { v -> Graph.settings.update { it.copy(offsetYDp = v) } }
             SettingSlider("Deslocamento horizontal", s.offsetXDp, -160..160, " dp") { v -> Graph.settings.update { it.copy(offsetXDp = v) } }
         }
 
@@ -155,6 +159,16 @@ fun StyleScreen() {
             SettingSlider("Tempo da pílula", s.peekDurationSec, 2..12, " s") { v -> Graph.settings.update { it.copy(peekDurationSec = v) } }
             SettingSlider("Fechar expandida após", s.expandedTimeoutSec, 5..60, " s") { v -> Graph.settings.update { it.copy(expandedTimeoutSec = v) } }
             SettingSwitch("Vibrar ao reagir", null, s.haptics) { v -> Graph.settings.update { it.copy(haptics = v) } }
+            SettingSwitch(
+                "Reagir ao que você faz",
+                "Surpreso ao desbloquear, carregar ou abrir a câmera; bravo com bateria fraca, madrugada ou muitas mensagens seguidas",
+                s.ambientReactions
+            ) { v -> Graph.settings.update { it.copy(ambientReactions = v) } }
+            SettingSwitch(
+                "Ficar bravo ao chacoalhar o celular",
+                null,
+                s.shakeReaction
+            ) { v -> Graph.settings.update { it.copy(shakeReaction = v) } }
             SettingSwitch("Mostrar tarefas na ilha", null, s.showTasksInIsland) { v -> Graph.settings.update { it.copy(showTasksInIsland = v) } }
             SettingSwitch(
                 "Esconder quando ociosa",
@@ -163,69 +177,6 @@ fun StyleScreen() {
             ) { v -> Graph.settings.update { it.copy(hideWhenIdle = v) } }
         }
         Spacer(Modifier.height(16.dp))
-    }
-}
-
-/** Modo equipe: 3 personagens aparecem juntos nas mensagens de grupo do WhatsApp. */
-@Composable
-private fun TeamCard(s: IslandSettings) {
-    var tick by remember { mutableIntStateOf(0) }
-    val options = Characters.all.map { it.id to it.name } +
-        (if (s.customCharacterPath != null) listOf(CUSTOM_CHARACTER_ID to s.customCharacterName) else emptyList())
-    val slots = (s.groupCharacterIds + listOf("tece", "pulinho", "tita")).take(3)
-
-    SectionCard("Equipe nos grupos do WhatsApp") {
-        SettingSwitch(
-            "Mostrar a equipe",
-            "Quando a mensagem vier de um grupo, 3 personagens aparecem juntos",
-            s.groupModeEnabled
-        ) { v -> Graph.settings.update { it.copy(groupModeEnabled = v) } }
-
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp)
-                .clip(RoundedCornerShape(30.dp))
-                .background(Color(s.islandColor))
-                .clickable { tick++ }
-                .padding(10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                slots.forEachIndexed { i, id ->
-                    CharacterAvatar(s, 48.dp, tick, characterIdOverride = id, reactionDelayMs = i * 220L)
-                }
-            }
-        }
-        Text(
-            "Toque na prévia para ver a animação.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        slots.forEachIndexed { slot, selectedId ->
-            Spacer(Modifier.height(10.dp))
-            Text("Personagem ${slot + 1}", style = MaterialTheme.typography.labelLarge)
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                options.forEach { (id, name) ->
-                    FilterChip(
-                        selected = selectedId == id,
-                        onClick = {
-                            Graph.settings.update { cur ->
-                                val list = (cur.groupCharacterIds + listOf("tece", "pulinho", "tita")).take(3).toMutableList()
-                                list[slot] = id
-                                cur.copy(groupCharacterIds = list)
-                            }
-                            tick++
-                        },
-                        label = { Text(name) }
-                    )
-                }
-            }
-        }
     }
 }
 

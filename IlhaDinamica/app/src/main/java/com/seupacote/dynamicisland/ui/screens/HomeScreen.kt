@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seupacote.dynamicisland.characters.CUSTOM_CHARACTER_ID
 import com.seupacote.dynamicisland.characters.CharacterAvatar
 import com.seupacote.dynamicisland.characters.Characters
+import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandNotification
 import com.seupacote.dynamicisland.data.IslandStateManager
@@ -152,7 +154,7 @@ fun HomeScreen() {
                                 key = "demo-${System.currentTimeMillis()}",
                                 packageName = ctx.packageName,
                                 appName = "Ilha Dinâmica",
-                                title = "$name diz:",
+                                title = "Ana",
                                 text = demoLines.random(),
                                 postedAt = System.currentTimeMillis(),
                                 isDemo = true,
@@ -171,26 +173,28 @@ fun HomeScreen() {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    IslandStateManager.onNewNotification(
-                        IslandNotification(
-                            key = "demo-group-${System.currentTimeMillis()}",
-                            packageName = ctx.packageName,
-                            appName = "WhatsApp (teste)",
-                            title = "Grupo da Galera: Ana",
-                            text = "Bora marcar o cinema no sábado? 🍿",
-                            postedAt = System.currentTimeMillis(),
-                            isDemo = true,
-                            isGroup = true,
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = {
+                        IslandStateManager.onNewNotification(
+                            IslandNotification(
+                                key = "demo-group-${System.currentTimeMillis()}",
+                                packageName = ctx.packageName,
+                                appName = "WhatsApp (teste)",
+                                title = "Galera: Ana",
+                                text = "Bora marcar o cinema no sábado? 🍿",
+                                postedAt = System.currentTimeMillis(),
+                                isDemo = true,
+                                isGroup = true,
+                                displayName = "Ana • Galera",
+                            )
                         )
-                    )
-                }
-            ) {
-                Icon(Icons.Rounded.Groups, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Testar mensagem de grupo")
+                    },
+                    label = { Text("Grupo") },
+                    leadingIcon = { Icon(Icons.Rounded.Groups, null, Modifier.size(16.dp)) }
+                )
+                AssistChip(onClick = { IslandStateManager.react(AnimKind.SURPRISED) }, label = { Text("Surpreso") })
+                AssistChip(onClick = { IslandStateManager.react(AnimKind.ANGRY) }, label = { Text("Bravo") })
             }
         }
 

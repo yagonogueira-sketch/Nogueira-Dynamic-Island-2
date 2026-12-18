@@ -19,7 +19,23 @@ data class IslandNotification(
     val isDemo: Boolean = false,
     /** true para mensagens de grupo (ex.: grupos do WhatsApp). */
     val isGroup: Boolean = false,
+    /** Nome mostrado na ilha: contato, ou "Remetente • Grupo". */
+    val displayName: String = title,
 )
+
+/** Tipo de animação do personagem. */
+enum class AnimKind {
+    SIGNATURE,  // animação característica (mensagem de contato / outras notificações)
+    GROUP,      // mensagem de grupo: clones saem do círculo e voltam
+    TAP,        // toque na ilha
+    SURPRISED,  // reação: surpreso
+    ANGRY,      // reação: bravo
+}
+
+data class AvatarEvent(val tick: Int = 0, val kind: AnimKind = AnimKind.SIGNATURE)
+
+@Serializable
+enum class AppFilterMode(val label: String) { ALL("Todos os apps"), SELECTED("Só os que eu escolher") }
 
 enum class IslandMode {
     COLLAPSED,          // Bolinha redonda com o personagem
@@ -57,7 +73,7 @@ data class IslandSettings(
     val haptics: Boolean = true,
 
     // Personagem
-    val characterId: String = "tece",
+    val characterId: String = "kaze",
     val customCharacterPath: String? = null,
     val customCharacterType: CustomCharacterType? = null,
     val customCharacterName: String = "Meu personagem",
@@ -73,8 +89,9 @@ data class IslandSettings(
     val peekHeightDp: Int = 56,
     val expandedWidthDp: Int = 360,
     val position: IslandPosition = IslandPosition.CENTER,
+    val belowStatusBar: Boolean = true,
     val offsetXDp: Int = 0,
-    val offsetYDp: Int = 10,
+    val offsetYDp: Int = 6,
     val outlineGlow: Boolean = true,
 
     // Tempo
@@ -89,9 +106,13 @@ data class IslandSettings(
     val blockedApps: Set<String> = emptySet(),
     val showTasksInIsland: Boolean = true,
 
-    // Modo equipe: 3 personagens nas mensagens de grupo do WhatsApp
-    val groupModeEnabled: Boolean = true,
-    val groupCharacterIds: List<String> = listOf("tece", "pulinho", "tita"),
+    val showMessageText: Boolean = false,
+    val appFilterMode: AppFilterMode = AppFilterMode.ALL,
+    val allowedApps: Set<String> = emptySet(),
+
+    // Reações ao que você está fazendo
+    val ambientReactions: Boolean = true,
+    val shakeReaction: Boolean = true,
 
     // IA
     val aiProvider: AiProvider = AiProvider.GEMINI,

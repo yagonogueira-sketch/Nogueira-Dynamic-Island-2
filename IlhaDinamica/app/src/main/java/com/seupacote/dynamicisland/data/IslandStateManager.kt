@@ -44,9 +44,30 @@ object IslandStateManager {
     private val _isScreenLocked = MutableStateFlow(false)
     val isScreenLocked: StateFlow<Boolean> = _isScreenLocked.asStateFlow()
 
-    /** Incrementa a cada evento que deve disparar a animação do personagem. */
-    private val _reactionTick = MutableStateFlow(0)
-    val reactionTick: StateFlow<Int> = _reactionTick.asStateFlow()
+    /** Cada evento novo dispara uma animação do personagem (característica, grupo, surpreso, bravo...). */
+    private val _reaction = MutableStateFlow(AvatarEvent())
+    val reaction: StateFlow<AvatarEvent> = _reaction.asStateFlow()
+
+    private val recentAlerts = ArrayDeque<Long>()
+    private var lastAmbientAt = 0L
+    private var lastFloodAt = 0L
+
+    /** Dispara uma animação no personagem. */
+    fun react(kind: AnimKind) {
+        _reaction.value = AvatarEvent(_reaction.value.tick + 1, kind)
+    }
+
+    /**
+     * Reação "espontânea" ao que o usuário está fazendo (surpreso / bravo).
+     * Respeita a configuração e um intervalo mínimo para não ficar chato.
+     */
+    fun ambient(kind: AnimKind, cooldownMs: Long = 60_000L) {
+        if (!settings().ambientReactions || _isScreenLocked.value) return
+        val now = System.currentTimeMillis()
+        if (now - lastAmbientAt < cooldownMs) return
+        lastAmbientAt = now
+        react(kind)
+    }
 
     /** true quando a ilha está sendo hospedada pelo serviço de Acessibilidade. */
     private val _accessibilityHost = MutableStateFlow(false)
@@ -68,7 +89,20 @@ object IslandStateManager {
         _index.value = 0
 
         if (!alert || sameContent) return
-        _reactionTick.value++
+
+        // Muitas mensagens em sequência deixam o personagem bravo
+        val now = System.currentTimeMillis()
+        recentAlerts.addLast(now)
+        while (recentAlerts.isNotEmpty() && now - recentAlerts.first() > 15_000L) recentAlerts.removeFirst()
+        val flood = recentAlerts.size >= 4 && now - lastFloodAt > 60_000L && settings().ambientReactions
+        if (flood) lastFloodAt = now
+        react(
+            when {
+                flood -> AnimKind.ANGRY
+                n.isGroup -> AnimKind.GROUP
+                else -> AnimKind.SIGNATURE
+            }
+        )
         if (_mode.value != IslandMode.EXPANDED) {
             _mode.value = IslandMode.NOTIFICATION_PEEK
             scheduleCollapse(settings().peekDurationSec * 1000L)
@@ -100,7 +134,7 @@ object IslandStateManager {
 
     fun expand() {
         _mode.value = IslandMode.EXPANDED
-        _reactionTick.value++
+        react(AnimKind.TAP)
         scheduleCollapse(settings().expandedTimeoutSec * 1000L)
     }
 
@@ -121,7 +155,7 @@ object IslandStateManager {
         }
     }
 
-    fun poke() { _reactionTick.value++ }
+    fun poke() = react(AnimKind.TAP)
 
     private fun scheduleCollapse(millis: Long) {
         timerJob?.cancel()

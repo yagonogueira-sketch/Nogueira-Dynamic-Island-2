@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,9 +38,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
@@ -67,6 +68,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seupacote.dynamicisland.characters.CUSTOM_CHARACTER_ID
 import com.seupacote.dynamicisland.characters.CharacterAvatar
 import com.seupacote.dynamicisland.characters.Characters
+import com.seupacote.dynamicisland.data.AnimKind
+import com.seupacote.dynamicisland.data.AvatarEvent
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandMode
 import com.seupacote.dynamicisland.data.IslandNotification
@@ -79,6 +82,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Margem transparente em volta da ilha, para o personagem poder sair do círculo e voltar.
+ * O IslandWindowController compensa essa margem na posição da janela.
+ */
+object IslandLayout {
+    const val OVERFLOW_DP = 20
+    const val OVERFLOW_BOTTOM_DP = 28
+}
+
 /** Cores derivadas das configurações. */
 private data class IslandColors(val bg: Color, val accent: Color, val text: Color, val subtle: Color)
 
@@ -90,7 +102,7 @@ fun DynamicIslandUI() {
     val active by IslandStateManager.active.collectAsStateWithLifecycle()
     val index by IslandStateManager.index.collectAsStateWithLifecycle()
     val locked by IslandStateManager.isScreenLocked.collectAsStateWithLifecycle()
-    val tick by IslandStateManager.reactionTick.collectAsStateWithLifecycle()
+    val reaction by IslandStateManager.reaction.collectAsStateWithLifecycle()
     val tasks by Graph.tasks.tasks.collectAsStateWithLifecycle()
 
     // Regras de visibilidade
@@ -101,8 +113,8 @@ fun DynamicIslandUI() {
     }
 
     val view = LocalView.current
-    LaunchedEffect(tick) {
-        if (tick > 0 && settings.haptics) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    LaunchedEffect(reaction.tick) {
+        if (reaction.tick > 0 && settings.haptics) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
 
     AnimatedVisibility(
@@ -110,7 +122,22 @@ fun DynamicIslandUI() {
         enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.4f) + fadeIn(),
         exit = scaleOut(targetScale = 0.4f) + fadeOut(),
     ) {
-        IslandSurface(settings, mode, current, active.size, index, locked, tick, tasks)
+        IslandSurface(settings, mode, current, active.size, index, locked, reaction, tasks)
+    }
+}
+
+/** Tamanho e posição do personagem em cada modo (ele "viaja" suavemente entre eles). */
+private data class AvatarSlot(val size: Dp, val x: Dp, val y: Dp)
+
+private fun slotFor(mode: IslandMode, s: IslandSettings): AvatarSlot {
+    val collapsed = s.collapsedSizeDp.dp
+    return when (mode) {
+        IslandMode.COLLAPSED -> {
+            val size = collapsed * 0.78f
+            AvatarSlot(size, (collapsed - size) / 2, (collapsed - size) / 2)
+        }
+        IslandMode.NOTIFICATION_PEEK -> AvatarSlot(s.peekHeightDp.dp - 14.dp, 8.dp, 7.dp)
+        IslandMode.EXPANDED -> AvatarSlot(44.dp, 16.dp, 14.dp)
     }
 }
 
@@ -123,7 +150,7 @@ private fun IslandSurface(
     count: Int,
     index: Int,
     locked: Boolean,
-    tick: Int,
+    reaction: AvatarEvent,
     tasks: List<TaskItem>,
 ) {
     val context = LocalContext.current
@@ -133,18 +160,24 @@ private fun IslandSurface(
         text = Color(settings.textColor),
         subtle = Color(settings.textColor).copy(alpha = 0.65f),
     )
+    val tick = reaction.tick
 
     val collapsed = settings.collapsedSizeDp.dp
+    val bouncy = spring<Dp>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
     val corner by animateDpAsState(
         targetValue = when (mode) {
             IslandMode.COLLAPSED -> collapsed / 2
             IslandMode.NOTIFICATION_PEEK -> settings.peekHeightDp.dp / 2
             IslandMode.EXPANDED -> 34.dp
         },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "corner"
+        animationSpec = bouncy, label = "corner"
     )
     val shape = RoundedCornerShape(corner)
+
+    val slot = slotFor(mode, settings)
+    val avatarSize by animateDpAsState(slot.size, bouncy, label = "avSize")
+    val avatarX by animateDpAsState(slot.x, bouncy, label = "avX")
+    val avatarY by animateDpAsState(slot.y, bouncy, label = "avY")
 
     // Brilho da borda que pulsa quando chega notificação
     val glow = remember { Animatable(0f) }
@@ -156,62 +189,88 @@ private fun IslandSurface(
     }
     val borderAlpha = if (settings.outlineGlow && (mode != IslandMode.COLLAPSED || count > 0)) glow.value.coerceAtLeast(0.2f) else 0f
 
+    // Toques muito rápidos e repetidos deixam o personagem bravo
+    val taps = remember { ArrayDeque<Long>() }
+
     Box(
-        modifier = Modifier
-            .padding(4.dp)
-            .border(1.dp, colors.accent.copy(alpha = borderAlpha), shape)
-            .clip(shape)
-            .background(colors.bg)
-            .pointerInput(Unit) {
-                var drag = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { drag = 0f },
-                    onDragEnd = {
-                        when {
-                            drag < -40f -> IslandStateManager.collapse()     // deslizar p/ cima: recolhe
-                            drag > 40f -> IslandStateManager.expand()        // deslizar p/ baixo: expande
+        Modifier.padding(
+            start = IslandLayout.OVERFLOW_DP.dp,
+            end = IslandLayout.OVERFLOW_DP.dp,
+            top = IslandLayout.OVERFLOW_DP.dp,
+            bottom = IslandLayout.OVERFLOW_BOTTOM_DP.dp
+        )
+    ) {
+        // Corpo da ilha
+        Box(
+            modifier = Modifier
+                .border(1.dp, colors.accent.copy(alpha = borderAlpha), shape)
+                .clip(shape)
+                .background(colors.bg)
+                .pointerInput(Unit) {
+                    var drag = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { drag = 0f },
+                        onDragEnd = {
+                            when {
+                                drag < -40f -> IslandStateManager.collapse()     // deslizar p/ cima: recolhe
+                                drag > 40f -> IslandStateManager.expand()        // deslizar p/ baixo: expande
+                            }
+                        },
+                        onVerticalDrag = { change, dy -> change.consume(); drag += dy }
+                    )
+                }
+                .combinedClickable(
+                    onClick = {
+                        val now = System.currentTimeMillis()
+                        taps.addLast(now)
+                        while (taps.isNotEmpty() && now - taps.first() > 1500L) taps.removeFirst()
+                        if (taps.size >= 4 && settings.ambientReactions) {
+                            taps.clear()
+                            IslandStateManager.react(AnimKind.ANGRY)
+                        } else when (mode) {
+                            IslandMode.EXPANDED -> IslandStateManager.collapse()
+                            else -> IslandStateManager.expand()
                         }
                     },
-                    onVerticalDrag = { change, dy -> change.consume(); drag += dy }
-                )
-            }
-            .combinedClickable(
-                onClick = {
-                    when (mode) {
-                        IslandMode.EXPANDED -> IslandStateManager.collapse()
-                        else -> IslandStateManager.expand()
-                    }
+                    onLongClick = { if (!locked) NotificationActions.openMain(context, "estilo") }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = {
+                    (fadeIn(tween(200, delayMillis = 80)) + scaleIn(tween(260, delayMillis = 60), initialScale = 0.92f))
+                        .togetherWith(fadeOut(tween(90)))
+                        .using(
+                            SizeTransform(clip = true) { _, _ ->
+                                spring(dampingRatio = 0.72f, stiffness = 420f)
+                            }
+                        )
                 },
-                onLongClick = { if (!locked) NotificationActions.openMain(context, "estilo") }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        AnimatedContent(
-            targetState = mode,
-            transitionSpec = {
-                (fadeIn(tween(200, delayMillis = 80)) + scaleIn(tween(260, delayMillis = 60), initialScale = 0.9f))
-                    .togetherWith(fadeOut(tween(90)))
-                    .using(
-                        SizeTransform(clip = true) { _, _ ->
-                            spring(dampingRatio = 0.72f, stiffness = 420f)
-                        }
-                    )
-            },
-            label = "island"
-        ) { m ->
-            when (m) {
-                IslandMode.COLLAPSED -> Collapsed(settings, collapsed, count, tick, colors)
-                IslandMode.NOTIFICATION_PEEK -> Peek(settings, current, locked, tick, colors)
-                IslandMode.EXPANDED -> Expanded(settings, current, count, index, locked, tick, tasks, colors)
+                label = "island"
+            ) { m ->
+                when (m) {
+                    IslandMode.COLLAPSED -> Collapsed(collapsed, count, colors)
+                    IslandMode.NOTIFICATION_PEEK -> Peek(settings, current, locked, colors)
+                    IslandMode.EXPANDED -> Expanded(settings, current, count, index, locked, tasks, colors)
+                }
             }
         }
+
+        // Personagem por cima, sem recorte: pode sair do círculo e voltar
+        CharacterAvatar(
+            settings = settings,
+            size = avatarSize,
+            reactionTick = tick,
+            kind = reaction.kind,
+            modifier = Modifier.offset(x = avatarX, y = avatarY),
+        )
     }
 }
 
 @Composable
-private fun Collapsed(settings: IslandSettings, size: Dp, count: Int, tick: Int, colors: IslandColors) {
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        CharacterAvatar(settings, size * 0.78f, tick)
+private fun Collapsed(size: Dp, count: Int, colors: IslandColors) {
+    Box(Modifier.size(size)) {
         if (count > 0) {
             Box(
                 Modifier
@@ -225,14 +284,16 @@ private fun Collapsed(settings: IslandSettings, size: Dp, count: Int, tick: Int,
     }
 }
 
-private fun displayTexts(n: IslandNotification?, locked: Boolean, s: IslandSettings): Pair<String, String> {
-    if (n == null) return "Nova mensagem" to ""
-    return if (locked && s.hideContentOnLock) "Nova notificação" to n.appName else n.title to n.text
+/** Nome mostrado: na tela bloqueada (com privacidade ligada) só o app. */
+private fun nameFor(n: IslandNotification?, locked: Boolean, s: IslandSettings): String = when {
+    n == null -> "Nova mensagem"
+    locked && s.hideContentOnLock -> n.appName
+    else -> n.displayName
 }
 
+/** A pílula mostra só o nome do contato e o ícone do app, nunca o texto da mensagem. */
 @Composable
-private fun Peek(settings: IslandSettings, n: IslandNotification?, locked: Boolean, tick: Int, colors: IslandColors) {
-    val (title, text) = displayTexts(n, locked, settings)
+private fun Peek(settings: IslandSettings, n: IslandNotification?, locked: Boolean, colors: IslandColors) {
     val h = settings.peekHeightDp.dp
     Row(
         modifier = Modifier
@@ -241,17 +302,17 @@ private fun Peek(settings: IslandSettings, n: IslandNotification?, locked: Boole
             .padding(start = 8.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IslandAvatar(settings, n, h - 14.dp, tick)
+        Spacer(Modifier.width(h - 14.dp))
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (text.isNotEmpty()) {
-                Text(text, color = colors.subtle, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        Text(
+            nameFor(n, locked, settings),
+            modifier = Modifier.weight(1f),
+            color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
         n?.appIcon?.let {
             Spacer(Modifier.width(8.dp))
-            Image(it, contentDescription = n.appName, modifier = Modifier.size(22.dp).clip(CircleShape))
+            Image(it, contentDescription = n.appName, modifier = Modifier.size(24.dp).clip(CircleShape))
         }
     }
 }
@@ -263,33 +324,39 @@ private fun Expanded(
     count: Int,
     index: Int,
     locked: Boolean,
-    tick: Int,
     tasks: List<TaskItem>,
     colors: IslandColors,
 ) {
     val context = LocalContext.current
-    val name = if (settings.characterId == CUSTOM_CHARACTER_ID) settings.customCharacterName
+    val characterName = if (settings.characterId == CUSTOM_CHARACTER_ID) settings.customCharacterName
     else Characters.byId(settings.characterId).name
-    val (title, text) = displayTexts(n, locked, settings)
     val time = remember(n?.postedAt) {
         n?.postedAt?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }
     }
+    val showText = settings.showMessageText && !(locked && settings.hideContentOnLock)
 
     Column(
         Modifier
             .width(settings.expandedWidthDp.dp)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        // Cabeçalho
+        // Cabeçalho (o personagem fica desenhado por cima deste espaço)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IslandAvatar(settings, n, 44.dp, tick)
+            Spacer(Modifier.size(44.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, color = colors.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    if (n != null) nameFor(n, locked, settings) else characterName,
+                    color = if (n != null) colors.text else colors.accent,
+                    fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     if (n != null) listOfNotNull(n.appName, time).joinToString(" • ") else "Tudo tranquilo por aqui",
                     color = colors.subtle, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
+            }
+            n?.appIcon?.let {
+                Image(it, contentDescription = null, modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)))
             }
             if (count > 1) {
                 SmallIcon(Icons.Rounded.ChevronLeft, colors) { IslandStateManager.previous() }
@@ -298,21 +365,10 @@ private fun Expanded(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
         if (n != null) {
-            Row(verticalAlignment = Alignment.Top) {
-                n.appIcon?.let {
-                    Image(it, contentDescription = null, modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)))
-                    Spacer(Modifier.width(10.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (text.isNotEmpty()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(text, color = colors.subtle, fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
-                    }
-                }
+            if (showText && n.text.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(n.text, color = colors.subtle, fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -329,8 +385,6 @@ private fun Expanded(
                     IslandStateManager.dismissCurrent()
                 }
             }
-        } else {
-            Text("Nenhuma notificação nova", color = colors.subtle, fontSize = 13.sp)
         }
 
         if (!locked && settings.showTasksInIsland) {
@@ -351,7 +405,7 @@ private fun Expanded(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 Graph.tasks.toggle(task.id)
-                                IslandStateManager.poke()
+                                IslandStateManager.react(AnimKind.SURPRISED)
                                 IslandStateManager.touch()
                             }
                             .padding(vertical = 4.dp),
@@ -381,35 +435,6 @@ private fun Expanded(
                     NotificationActions.openMain(context, "estilo")
                 }
             }
-        }
-    }
-}
-
-/** true quando a notificação deve mostrar a equipe de 3 personagens. */
-private fun useTeam(settings: IslandSettings, n: IslandNotification?): Boolean =
-    settings.groupModeEnabled && n?.isGroup == true && settings.groupCharacterIds.isNotEmpty()
-
-/**
- * Avatar da ilha: um personagem, ou a equipe de 3 (lado a lado, descendo um após o outra)
- * quando a mensagem vem de um grupo do WhatsApp.
- */
-@Composable
-private fun IslandAvatar(settings: IslandSettings, n: IslandNotification?, size: Dp, tick: Int) {
-    if (!useTeam(settings, n)) {
-        CharacterAvatar(settings, size, tick)
-        return
-    }
-    val ids = settings.groupCharacterIds.take(3)
-    val each = size * 0.8f
-    val step = each * 0.78f
-    Box(contentAlignment = Alignment.CenterStart) {
-        ids.forEachIndexed { i, id ->
-            CharacterAvatar(
-                settings, each, tick,
-                modifier = Modifier.padding(start = step * i),
-                characterIdOverride = id,
-                reactionDelayMs = i * 220L,
-            )
         }
     }
 }

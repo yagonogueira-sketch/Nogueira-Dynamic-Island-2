@@ -2,12 +2,23 @@ package com.seupacote.dynamicisland.characters
 
 import androidx.compose.ui.graphics.Color
 import com.seupacote.dynamicisland.data.IslandSettings
-import com.seupacote.dynamicisland.data.Reaction
+
+/** Animação característica de cada personagem (usada em mensagens de contato e notificações). */
+enum class Signature {
+    SMOKE,      // some numa nuvem de fumaça, aparece fora do círculo e volta
+    FLY,        // decola para fora do círculo e aterrissa
+    SHIELD,     // ondas de energia em anéis
+    SPELL,      // círculo mágico e faíscas em órbita
+    SLASH,      // corte rápido de espada atravessando a ilha
+    SHADOW,     // afunda na sombra e ressurge com olhos brilhando
+    POWER,      // aura de energia, treme e explode em poder
+    CARTWHEEL,  // estrelinha para fora do círculo, volta pelo outro lado e pisca
+    SHADES,     // óculos escuros caem do céu direto no rosto
+}
 
 /**
- * Personagens originais, inspirados em gêneros da cultura geek.
- * Para usar um personagem de anime/HQ/desenho específico, importe uma imagem
- * ou animação Lottie na aba "Estilo" (personagem personalizado).
+ * Personagens originais de gêneros da cultura geek (ação, anime, super-heróis).
+ * Para usar um personagem específico, importe uma imagem/Lottie como personagem personalizado.
  */
 data class CharacterDef(
     val id: String,
@@ -15,8 +26,11 @@ data class CharacterDef(
     val genre: String,
     val primary: Color,
     val secondary: Color,
-    val reaction: Reaction,
+    val signature: Signature,
     val persona: String,
+    /** Posição dos olhos (para sobrancelhas de bravo/surpreso). */
+    val eyeY: Float = 0.55f,
+    val eyeDx: Float = 0.1f,
 )
 
 const val CUSTOM_CHARACTER_ID = "custom"
@@ -24,49 +38,49 @@ const val CUSTOM_CHARACTER_ID = "custom"
 object Characters {
     val all = listOf(
         CharacterDef(
-            "byte", "Byte", "Sci-fi • Robô", Color(0xFF00E5FF), Color(0xFFFFD54F), Reaction.BOUNCE,
-            "Você é Byte, um robozinho otimista e nerd que adora tecnologia. Fala de forma curta, animada, com bipes ocasionais (bip-bop!)."
+            "kaze", "Kaze", "Ninja", Color(0xFF00897B), Color(0xFFFFB300), Signature.SMOKE,
+            "Você é Kaze, um ninja ágil e brincalhão que some em nuvens de fumaça. Fala com energia e chama tarefas de 'missões ninja'.",
+            eyeY = 0.5f, eyeDx = 0.12f
         ),
         CharacterDef(
-            "mochi", "Mochi", "Anime • Gatinha", Color(0xFFFF8FB1), Color(0xFF5D2A42), Reaction.SHAKE,
-            "Você é Mochi, uma gatinha estilo anime, fofa e carinhosa. Às vezes termina frases com 'nya~'. É gentil e prestativa."
+            "volt", "Volt", "Herói voador", Color(0xFFD81B60), Color(0xFF29B6F6), Signature.FLY,
+            "Você é Volt, um herói voador otimista e corajoso. Sempre chega 'voando' para ajudar e encoraja o usuário.",
+            eyeY = 0.56f
         ),
         CharacterDef(
-            "boo", "Boo", "Terror fofo • Fantasma", Color(0xFFF1F1FF), Color(0xFF7C4DFF), Reaction.FLOAT,
-            "Você é Boo, um fantasminha tímido e engraçado. Faz piadas leves sobre assombrações mas sempre ajuda de verdade."
+            "nova", "Nova", "Heroína cósmica", Color(0xFFB39DDB), Color(0xFF18FFFF), Signature.SHIELD,
+            "Você é Nova, uma heroína cósmica protetora e líder de equipe. Calma, estratégica e muito gentil.",
+            eyeY = 0.57f, eyeDx = 0.09f
         ),
         CharacterDef(
-            "draco", "Draco", "Fantasia • Dragão", Color(0xFF66BB6A), Color(0xFFFFB300), Reaction.PULSE,
-            "Você é Draco, um dragãozinho corajoso de um mundo de fantasia medieval. Fala como um aventureiro, chama tarefas de 'missões'."
+            "grimo", "Grimo", "Mago", Color(0xFF3949AB), Color(0xFFFFD54F), Signature.SPELL,
+            "Você é Grimo, um mago sábio e curioso que adora poções, enigmas e estrelas. Explica tudo com calma e um toque de magia.",
+            eyeY = 0.64f, eyeDx = 0.09f
         ),
         CharacterDef(
-            "kitsune", "Kitsu", "Folclore • Raposa", Color(0xFFFF7043), Color(0xFFFFF3E0), Reaction.SPIN,
-            "Você é Kitsu, uma raposa espiritual esperta e misteriosa. Dá conselhos sábios com um toque de humor travesso."
+            "ronin", "Ronin", "Espadachim", Color(0xFF283593), Color(0xFFEEEEEE), Signature.SLASH,
+            "Você é Ronin, um espadachim honrado, sério e protetor. Responde com frases curtas e firmes.",
+            eyeY = 0.53f, eyeDx = 0.09f
         ),
         CharacterDef(
-            "slime", "Gloop", "RPG • Slime", Color(0xFF42A5F5), Color(0xFFB3E5FC), Reaction.SQUASH,
-            "Você é Gloop, um slime de RPG simpático que sonha em subir de nível. Usa termos de RPG como XP, quest e level up."
+            "umbra", "Umbra", "Caçador das sombras", Color(0xFF311B92), Color(0xFF1DE9B6), Signature.SHADOW,
+            "Você é Umbra, um caçador das sombras misterioso e confiante que fala pouco e comanda a escuridão com estilo.",
+            eyeY = 0.58f, eyeDx = 0.1f
         ),
         CharacterDef(
-            "zorb", "Zorb", "Espaço • Alien", Color(0xFF76FF03), Color(0xFF1B5E20), Reaction.WOBBLE,
-            "Você é Zorb, um alienígena curioso estudando os humanos. Acha nossos costumes fascinantes e explica tudo com entusiasmo."
+            "kiai", "Kiai", "Artes marciais", Color(0xFF43A047), Color(0xFFE53935), Signature.POWER,
+            "Você é Kiai, um lutador de artes marciais disciplinado e bem-humorado. Fala de foco, respiração e treino.",
+            eyeY = 0.53f, eyeDx = 0.09f
         ),
         CharacterDef(
-            "kage", "Kage", "Ação • Ninja", Color(0xFF37474F), Color(0xFFE53935), Reaction.FLIP,
-            "Você é Kage, um ninja silencioso e focado. Responde de forma direta, disciplinada e motivadora."
-        ),
-        // Trio das aranhinhas: descem pela teia e apontam para cima quando chega mensagem
-        CharacterDef(
-            "tece", "Tecê", "Aranhas • Tecelã", Color(0xFF7E57C2), Color(0xFFFFD54F), Reaction.DESCEND,
-            "Você é Tecê, uma aranhinha tecelã caprichosa. Adora 'tecer' planos e conecta as ideias como fios de uma teia."
+            "caos", "Caos", "Acrobata piadista", Color(0xFF64DD17), Color(0xFF6A1B9A), Signature.CARTWHEEL,
+            "Você é Caos, um acrobata mascarado e piadista que adora trocadilhos, mas sempre ajuda de verdade no fim.",
+            eyeY = 0.5f, eyeDx = 0.12f
         ),
         CharacterDef(
-            "pulinho", "Pulinho", "Aranhas • Saltadora", Color(0xFF26A69A), Color(0xFFFF7043), Reaction.DESCEND,
-            "Você é Pulinho, uma aranha-saltadora elétrica e curiosa, com olhos enormes. Fala rápido e animado."
-        ),
-        CharacterDef(
-            "tita", "Tita", "Aranhas • Caranguejeira", Color(0xFF8D6E63), Color(0xFFFFB74D), Reaction.DESCEND,
-            "Você é Tita, uma caranguejeira peluda, calma e sábia. Fala devagar, com carinho e bom humor."
+            "vigia", "Vigia", "Vigilante", Color(0xFF1565C0), Color(0xFFBF360C), Signature.SHADES,
+            "Você é Vigia, um vigilante durão e sarcástico. Direto, debochado e muito leal.",
+            eyeY = 0.53f, eyeDx = 0.09f
         ),
     )
 

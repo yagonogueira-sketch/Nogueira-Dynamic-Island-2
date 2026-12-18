@@ -23,11 +23,12 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 |---|---|
 | **Bolinha redonda** | Minimizada, mostra o personagem respirando e piscando. Ponto colorido = notificações não lidas. |
 | **Abre ao tocar ou ao chegar notificação** | Animação de mola: bolinha → pílula → card. O personagem faz a sua reação (pulinho, giro, cambalhota…). |
+| **Privacidade** | A pílula mostra só o nome do contato e o ícone do app (o texto é opcional). |
 | **Notificações de qualquer app** | `NotificationListenerService` captura tudo, com suporte a apps de chat (MessagingStyle). |
 | **Editar o que aparece** | Aba **Alertas**: liga/desliga por app, ignora persistentes/silenciosas, histórico. |
 | **Responder direto da ilha** | Botão **Responder** (WhatsApp, Telegram, SMS…) com **Sugerir com IA**. |
 | **Tela bloqueada** | A ilha some ao bloquear e só aparece quando chega notificação (com opção de ocultar o conteúdo). |
-| **Personagens** | 8 personagens originais (robô sci‑fi, gatinha anime, fantasma, dragão, raposa, slime de RPG, alien, ninja) + **personagem personalizado**: importe qualquer imagem ou animação **Lottie (.json)**. |
+| **Personagens** | 9 personagens originais (ninja, herói voador, heroína cósmica, mago, espadachim, caçador das sombras, lutador, acrobata piadista, vigilante), cada um com animação característica que pode sair do círculo e voltar. Mensagem de grupo do WhatsApp = animação de clones. Às vezes ficam **surpresos** ou **bravos** com o que você faz. Também dá para importar imagem ou **Lottie (.json)**. |
 | **IA** | Chat com Gemini ou Claude falando *como o personagem*. Atalhos: resumir notificações, organizar tarefas. |
 | **Tarefas** | Criar, editar, prioridade, concluir. As 3 próximas aparecem na ilha expandida. |
 | **Tudo personalizável** | Cores, tamanho da bolinha/pílula/card, posição (ajuste fino em volta da câmera), tempos, vibração, borda brilhante. |

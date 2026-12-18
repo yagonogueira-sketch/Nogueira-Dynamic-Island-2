@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.os.Build
 import android.view.Gravity
+import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -25,6 +26,7 @@ import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandPosition
 import com.seupacote.dynamicisland.data.IslandStateManager
 import com.seupacote.dynamicisland.ui.island.DynamicIslandUI
+import com.seupacote.dynamicisland.ui.island.IslandLayout
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -48,6 +50,7 @@ class IslandWindowController(
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     private var view: ComposeView? = null
+    private val ambient = AmbientReactions(context)
 
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -87,7 +90,7 @@ class IslandWindowController(
         }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
-        Graph.settings.state.value.let { applyOffsets(it.position, it.offsetXDp, it.offsetYDp) }
+        Graph.settings.state.value.let { applyOffsets(it.position, it.offsetXDp, it.offsetYDp, it.belowStatusBar) }
 
         val composeView = ComposeView(context).apply {
             setViewTreeLifecycleOwner(this@IslandWindowController)
@@ -108,14 +111,16 @@ class IslandWindowController(
             addAction(Intent.ACTION_USER_PRESENT)
         }
         ContextCompat.registerReceiver(context, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ambient.start()
 
         // Reposiciona a ilha ao vivo quando o usuário mexe nos ajustes de posição
         lifecycleScope.launch {
             Graph.settings.state
-                .map { Triple(it.position, it.offsetXDp, it.offsetYDp) }
+                .map { listOf(it.position, it.offsetXDp, it.offsetYDp, it.belowStatusBar) }
                 .distinctUntilChanged()
-                .collect { (pos, x, y) ->
-                    applyOffsets(pos, x, y)
+                .collect {
+                    val st = Graph.settings.state.value
+                    applyOffsets(st.position, st.offsetXDp, st.offsetYDp, st.belowStatusBar)
                     view?.let { v -> runCatching { windowManager.updateViewLayout(v, params) } }
                 }
         }
@@ -124,14 +129,33 @@ class IslandWindowController(
     fun detach() {
         val v = view ?: return
         runCatching { context.unregisterReceiver(screenReceiver) }
+        ambient.stop()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         runCatching { windowManager.removeViewImmediate(v) }
         view = null
     }
 
-    /** Posiciona a ilha no centro, no canto superior esquerdo ou no direito. */
-    private fun applyOffsets(position: IslandPosition, xDp: Int, yDp: Int) {
+    /** Altura da barra de status (relógio, câmera, bateria...). */
+    private fun statusBarHeightPx(): Int {
+        val fromInsets = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                windowManager.currentWindowMetrics.windowInsets
+                    .getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+            }.getOrDefault(0)
+        } else 0
+        val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val fromRes = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+        return maxOf(fromInsets, fromRes)
+    }
+
+    /**
+     * Posiciona a ilha no centro, no canto superior esquerdo ou no direito,
+     * logo abaixo da barra de status (se ativado). Desconta a margem transparente
+     * que deixa o personagem sair do círculo.
+     */
+    private fun applyOffsets(position: IslandPosition, xDp: Int, yDp: Int, belowStatusBar: Boolean) {
         val density = context.resources.displayMetrics.density
+        val overflow = IslandLayout.OVERFLOW_DP
         when (position) {
             IslandPosition.CENTER -> {
                 params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -139,14 +163,15 @@ class IslandWindowController(
             }
             IslandPosition.LEFT -> {
                 params.gravity = Gravity.TOP or Gravity.START
-                params.x = ((SIDE_MARGIN_DP + xDp).coerceAtLeast(0) * density).roundToInt()
+                params.x = ((SIDE_MARGIN_DP + xDp - overflow) * density).roundToInt()
             }
             IslandPosition.RIGHT -> {
                 params.gravity = Gravity.TOP or Gravity.END
-                params.x = ((SIDE_MARGIN_DP - xDp).coerceAtLeast(0) * density).roundToInt()
+                params.x = ((SIDE_MARGIN_DP - xDp - overflow) * density).roundToInt()
             }
         }
-        params.y = (yDp * density).roundToInt()
+        val top = if (belowStatusBar) statusBarHeightPx() else 0
+        params.y = top + ((yDp - overflow) * density).roundToInt()
     }
 
     private companion object {

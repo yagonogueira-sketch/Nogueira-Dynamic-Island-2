@@ -24,7 +24,12 @@ class IslandAccessibilityService : AccessibilityService() {
         controller = IslandWindowController(this, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY).also { it.attach() }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Só usamos o nome do app que veio para a frente (nenhum conteúdo de tela é lido)
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            AmbientReactions.onAppOpened(event.packageName?.toString())
+        }
+    }
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
