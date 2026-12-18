@@ -22,6 +22,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.seupacote.dynamicisland.data.Graph
+import com.seupacote.dynamicisland.data.IslandPosition
 import com.seupacote.dynamicisland.data.IslandStateManager
 import com.seupacote.dynamicisland.ui.island.DynamicIslandUI
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -86,7 +87,7 @@ class IslandWindowController(
         }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
-        applyOffsets(Graph.settings.state.value.offsetXDp, Graph.settings.state.value.offsetYDp)
+        Graph.settings.state.value.let { applyOffsets(it.position, it.offsetXDp, it.offsetYDp) }
 
         val composeView = ComposeView(context).apply {
             setViewTreeLifecycleOwner(this@IslandWindowController)
@@ -111,10 +112,10 @@ class IslandWindowController(
         // Reposiciona a ilha ao vivo quando o usuário mexe nos ajustes de posição
         lifecycleScope.launch {
             Graph.settings.state
-                .map { it.offsetXDp to it.offsetYDp }
+                .map { Triple(it.position, it.offsetXDp, it.offsetYDp) }
                 .distinctUntilChanged()
-                .collect { (x, y) ->
-                    applyOffsets(x, y)
+                .collect { (pos, x, y) ->
+                    applyOffsets(pos, x, y)
                     view?.let { v -> runCatching { windowManager.updateViewLayout(v, params) } }
                 }
         }
@@ -128,9 +129,27 @@ class IslandWindowController(
         view = null
     }
 
-    private fun applyOffsets(xDp: Int, yDp: Int) {
+    /** Posiciona a ilha no centro, no canto superior esquerdo ou no direito. */
+    private fun applyOffsets(position: IslandPosition, xDp: Int, yDp: Int) {
         val density = context.resources.displayMetrics.density
-        params.x = (xDp * density).roundToInt()
+        when (position) {
+            IslandPosition.CENTER -> {
+                params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                params.x = (xDp * density).roundToInt()
+            }
+            IslandPosition.LEFT -> {
+                params.gravity = Gravity.TOP or Gravity.START
+                params.x = ((SIDE_MARGIN_DP + xDp).coerceAtLeast(0) * density).roundToInt()
+            }
+            IslandPosition.RIGHT -> {
+                params.gravity = Gravity.TOP or Gravity.END
+                params.x = ((SIDE_MARGIN_DP - xDp).coerceAtLeast(0) * density).roundToInt()
+            }
+        }
         params.y = (yDp * density).roundToInt()
+    }
+
+    private companion object {
+        const val SIDE_MARGIN_DP = 12
     }
 }

@@ -80,6 +80,7 @@ class IslandNotificationListener : NotificationListenerService() {
                 appIcon = icon,
                 contentIntent = n.contentIntent,
                 replyAction = replyAction,
+                isGroup = isWhatsAppGroup(sbn.packageName, n, title),
             ),
             alert = !alertOnce
         )
@@ -94,6 +95,16 @@ class IslandNotificationListener : NotificationListenerService() {
         val ranking = Ranking()
         return currentRanking?.getRanking(sbn.key, ranking) == true &&
             ranking.importance < NotificationManager.IMPORTANCE_DEFAULT
+    }
+
+    /** Detecta mensagens de grupos do WhatsApp (e WhatsApp Business). */
+    private fun isWhatsAppGroup(pkg: String, n: Notification, title: String): Boolean {
+        if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
+        val extras = n.extras
+        if (Build.VERSION.SDK_INT >= 28 && extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)) return true
+        if (!extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE).isNullOrBlank()) return true
+        // Formato antigo: "Nome do grupo: Remetente" ou "Remetente @ Nome do grupo"
+        return title.contains(": ") || title.contains(" @ ")
     }
 
     /** Em apps de chat (MessagingStyle), pega o texto da última mensagem. */

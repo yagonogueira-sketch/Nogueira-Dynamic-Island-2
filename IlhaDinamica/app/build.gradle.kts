@@ -13,9 +13,19 @@ android {
         applicationId = "com.seupacote.dynamicisland"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         vectorDrawables { useSupportLibrary = true }
+    }
+
+    // Chave fixa para que cada APK novo instale por cima do anterior (atualização)
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("ilha-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {

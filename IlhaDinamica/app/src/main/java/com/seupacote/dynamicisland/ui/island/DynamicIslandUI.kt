@@ -241,7 +241,7 @@ private fun Peek(settings: IslandSettings, n: IslandNotification?, locked: Boole
             .padding(start = 8.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CharacterAvatar(settings, h - 14.dp, tick)
+        IslandAvatar(settings, n, h - 14.dp, tick)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -282,7 +282,7 @@ private fun Expanded(
     ) {
         // Cabeçalho
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CharacterAvatar(settings, 44.dp, tick)
+            IslandAvatar(settings, n, 44.dp, tick)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, color = colors.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -381,6 +381,35 @@ private fun Expanded(
                     NotificationActions.openMain(context, "estilo")
                 }
             }
+        }
+    }
+}
+
+/** true quando a notificação deve mostrar a equipe de 3 personagens. */
+private fun useTeam(settings: IslandSettings, n: IslandNotification?): Boolean =
+    settings.groupModeEnabled && n?.isGroup == true && settings.groupCharacterIds.isNotEmpty()
+
+/**
+ * Avatar da ilha: um personagem, ou a equipe de 3 (lado a lado, descendo um após o outra)
+ * quando a mensagem vem de um grupo do WhatsApp.
+ */
+@Composable
+private fun IslandAvatar(settings: IslandSettings, n: IslandNotification?, size: Dp, tick: Int) {
+    if (!useTeam(settings, n)) {
+        CharacterAvatar(settings, size, tick)
+        return
+    }
+    val ids = settings.groupCharacterIds.take(3)
+    val each = size * 0.8f
+    val step = each * 0.78f
+    Box(contentAlignment = Alignment.CenterStart) {
+        ids.forEachIndexed { i, id ->
+            CharacterAvatar(
+                settings, each, tick,
+                modifier = Modifier.padding(start = step * i),
+                characterIdOverride = id,
+                reactionDelayMs = i * 220L,
+            )
         }
     }
 }

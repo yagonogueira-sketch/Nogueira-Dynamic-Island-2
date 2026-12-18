@@ -56,6 +56,7 @@ import com.seupacote.dynamicisland.characters.CharacterAvatar
 import com.seupacote.dynamicisland.characters.Characters
 import com.seupacote.dynamicisland.data.CustomCharacterType
 import com.seupacote.dynamicisland.data.Graph
+import com.seupacote.dynamicisland.data.IslandPosition
 import com.seupacote.dynamicisland.data.IslandSettings
 import com.seupacote.dynamicisland.data.IslandStateManager
 import com.seupacote.dynamicisland.data.Reaction
@@ -108,6 +109,8 @@ fun StyleScreen() {
             }
         }
 
+        TeamCard(s)
+
         CustomCharacterCard(s)
 
         SectionCard("Cores") {
@@ -127,6 +130,18 @@ fun StyleScreen() {
         }
 
         SectionCard("Posição") {
+            Text("Lugar da ilha no topo da tela", style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IslandPosition.entries.forEach { pos ->
+                    FilterChip(
+                        selected = s.position == pos,
+                        onClick = { Graph.settings.update { it.copy(position = pos) } },
+                        label = { Text(pos.label) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
                 "Ajuste até a bolinha ficar em volta da câmera frontal. Muda ao vivo.",
                 style = MaterialTheme.typography.bodySmall,
@@ -148,6 +163,69 @@ fun StyleScreen() {
             ) { v -> Graph.settings.update { it.copy(hideWhenIdle = v) } }
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Modo equipe: 3 personagens aparecem juntos nas mensagens de grupo do WhatsApp. */
+@Composable
+private fun TeamCard(s: IslandSettings) {
+    var tick by remember { mutableIntStateOf(0) }
+    val options = Characters.all.map { it.id to it.name } +
+        (if (s.customCharacterPath != null) listOf(CUSTOM_CHARACTER_ID to s.customCharacterName) else emptyList())
+    val slots = (s.groupCharacterIds + listOf("tece", "pulinho", "tita")).take(3)
+
+    SectionCard("Equipe nos grupos do WhatsApp") {
+        SettingSwitch(
+            "Mostrar a equipe",
+            "Quando a mensagem vier de um grupo, 3 personagens aparecem juntos",
+            s.groupModeEnabled
+        ) { v -> Graph.settings.update { it.copy(groupModeEnabled = v) } }
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+                .clip(RoundedCornerShape(30.dp))
+                .background(Color(s.islandColor))
+                .clickable { tick++ }
+                .padding(10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                slots.forEachIndexed { i, id ->
+                    CharacterAvatar(s, 48.dp, tick, characterIdOverride = id, reactionDelayMs = i * 220L)
+                }
+            }
+        }
+        Text(
+            "Toque na prévia para ver a animação.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        slots.forEachIndexed { slot, selectedId ->
+            Spacer(Modifier.height(10.dp))
+            Text("Personagem ${slot + 1}", style = MaterialTheme.typography.labelLarge)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                options.forEach { (id, name) ->
+                    FilterChip(
+                        selected = selectedId == id,
+                        onClick = {
+                            Graph.settings.update { cur ->
+                                val list = (cur.groupCharacterIds + listOf("tece", "pulinho", "tita")).take(3).toMutableList()
+                                list[slot] = id
+                                cur.copy(groupCharacterIds = list)
+                            }
+                            tick++
+                        },
+                        label = { Text(name) }
+                    )
+                }
+            }
+        }
     }
 }
 

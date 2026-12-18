@@ -41,6 +41,8 @@ import com.seupacote.dynamicisland.data.CustomCharacterType
 import com.seupacote.dynamicisland.data.IslandSettings
 import com.seupacote.dynamicisland.data.Reaction
 import java.io.File
+import androidx.compose.ui.graphics.lerp
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -57,6 +59,8 @@ fun CharacterAvatar(
     reactionTick: Int,
     modifier: Modifier = Modifier,
     characterIdOverride: String? = null,
+    /** Atraso da reação (usado no modo equipe para as aranhas descerem uma após a outra). */
+    reactionDelayMs: Long = 0L,
 ) {
     val characterId = characterIdOverride ?: settings.characterId
     val isCustom = characterId == CUSTOM_CHARACTER_ID && settings.customCharacterPath != null
@@ -67,7 +71,9 @@ fun CharacterAvatar(
     LaunchedEffect(reactionTick) {
         if (reactionTick > 0) {
             progress.snapTo(0f)
-            progress.animateTo(1f, tween(durationMillis = 850, easing = LinearEasing))
+            if (reactionDelayMs > 0) delay(reactionDelayMs)
+            val duration = if (reaction == Reaction.DESCEND) 1700 else 850
+            progress.animateTo(1f, tween(durationMillis = duration, easing = LinearEasing))
         }
     }
 
@@ -120,7 +126,7 @@ fun CharacterAvatar(
         } else {
             val p = progress.value
             val fx = if (p < 1f) sin(p * PI.toFloat()) else 0f
-            Canvas(Modifier.fillMaxSize()) { drawCharacter(def, eyeOpen, fx) }
+            Canvas(Modifier.fillMaxSize()) { drawCharacter(def, eyeOpen, fx, p) }
         }
     }
 }
@@ -150,6 +156,15 @@ private fun GraphicsLayerScope.applyReaction(r: Reaction, p: Float, px: Float) {
         Reaction.SQUASH -> {
             val k = sin(p * pi * 4f) * decay * 0.25f
             scaleX = 1f + k; scaleY = 1f - k
+        }
+        Reaction.DESCEND -> {
+            // Desce pela teia (com quiquezinho), balança e fica pendurado apontando para cima
+            val t = (p / 0.4f).coerceAtMost(1f)
+            val c1 = 1.70158f
+            val c3 = c1 + 1f
+            val back = 1f + c3 * (t - 1f) * (t - 1f) * (t - 1f) + c1 * (t - 1f) * (t - 1f)
+            translationY = -(1f - back) * px * 1.4f
+            rotationZ = if (p > 0.4f) sin((p - 0.4f) * pi * 4f) * (1f - p) * 10f else 0f
         }
         Reaction.WOBBLE -> {
             rotationZ = sin(p * pi * 5f) * decay * 14f
@@ -205,8 +220,10 @@ private fun DrawScope.eye(c: Color, cx: Float, cy: Float, w: Float, h: Float, op
     if (shine && open > 0.5f) circle(White, cx - w * 0.18f, cy - hh * 0.2f, w * 0.18f)
 }
 
-fun DrawScope.drawCharacter(def: CharacterDef, open: Float, fx: Float) {
+/** [p] = progresso da reação (0..1; 1 = parado). */
+fun DrawScope.drawCharacter(def: CharacterDef, open: Float, fx: Float, p: Float = 1f) {
     when (def.id) {
+        "tece", "pulinho", "tita" -> drawSpider(def, open, p)
         "byte" -> drawByte(def, open, fx)
         "mochi" -> drawMochi(def, open)
         "boo" -> drawBoo(def, open)
@@ -343,4 +360,103 @@ private fun DrawScope.drawKage(d: CharacterDef, open: Float) {
     eye(Dark, 0.62f, 0.49f, 0.08f, 0.1f, open, shine = false)
     line(Dark, 0.31f, 0.42f, 0.44f, 0.45f, 0.022f)
     line(Dark, 0.69f, 0.42f, 0.56f, 0.45f, 0.022f)
+}
+
+// ------------------------------------------------------------------
+// Aranhinhas originais (Tecê, Pulinho e Tita)
+// ------------------------------------------------------------------
+
+private fun smooth(edge0: Float, edge1: Float, x: Float): Float {
+    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+private fun DrawScope.drawSpider(d: CharacterDef, open: Float, p: Float) {
+    val reacting = p < 1f
+    val legColor = lerp(d.primary, Color.Black, 0.45f)
+    val legW = when (d.id) { "tita" -> 0.055f; "pulinho" -> 0.045f; else -> 0.035f }
+
+    // Fio da teia: aparece enquanto ela desce e fica pendurada
+    if (reacting) {
+        val fade = 1f - smooth(0.85f, 1f, p)
+        drawLine(
+            Color.White.copy(alpha = 0.85f * fade), pt(0.5f, -4f), pt(0.5f, 0.34f),
+            strokeWidth = u(0.025f), cap = StrokeCap.Round
+        )
+    }
+
+    // Quanto a perna da frente está levantada (apontando para cima)
+    val raise = if (reacting) smooth(0.42f, 0.55f, p) * (1f - smooth(0.88f, 1f, p)) else 0f
+
+    // Pernas: 4 de cada lado (base, joelho, pé)
+    val ys = listOf(0.5f, 0.58f, 0.66f, 0.74f)
+    ys.forEachIndexed { i, y ->
+        val kneeY = y - 0.1f + i * 0.02f
+        val footY = y + 0.14f + i * 0.02f
+        // esquerda
+        line(legColor, 0.32f, y, 0.13f, kneeY, legW)
+        line(legColor, 0.13f, kneeY, 0.05f, footY, legW)
+        // direita (a primeira pode apontar para cima)
+        if (i == 0 && raise > 0f) {
+            val kx = 0.87f + (0.8f - 0.87f) * raise
+            val ky = kneeY + (0.3f - kneeY) * raise
+            val fx = 0.95f + (0.86f - 0.95f) * raise
+            val fy = footY + (0.02f - footY) * raise
+            line(legColor, 0.68f, y, kx, ky, legW)
+            line(legColor, kx, ky, fx, fy, legW)
+        } else {
+            line(legColor, 0.68f, y, 0.87f, kneeY, legW)
+            line(legColor, 0.87f, kneeY, 0.95f, footY, legW)
+        }
+        if (d.id == "tita") {
+            circle(d.secondary, 0.13f, kneeY, 0.025f)
+            if (!(i == 0 && raise > 0f)) circle(d.secondary, 0.87f, kneeY, 0.025f)
+        }
+    }
+
+    // Corpo
+    if (d.id == "tita") {
+        // pelinhos da caranguejeira
+        for (k in 0 until 14) {
+            val a = (k / 14f) * 2f * PI.toFloat()
+            circle(lerp(d.primary, Color.White, 0.25f), 0.5f + kotlin.math.cos(a) * 0.27f, 0.6f + sin(a) * 0.27f, 0.05f)
+        }
+    }
+    circle(d.primary, 0.5f, 0.6f, 0.29f)
+
+    when (d.id) {
+        "tece" -> {
+            circle(d.secondary, 0.5f, 0.42f, 0.03f)
+            circle(d.secondary, 0.4f, 0.46f, 0.022f)
+            circle(d.secondary, 0.6f, 0.46f, 0.022f)
+            circle(White, 0.41f, 0.6f, 0.08f)
+            circle(White, 0.59f, 0.6f, 0.08f)
+            eye(Dark, 0.42f, 0.61f, 0.08f, 0.1f, open)
+            eye(Dark, 0.58f, 0.61f, 0.08f, 0.1f, open)
+            arcLine(Dark, 0.5f, 0.72f, 0.12f, 0.06f, 20f, 140f, 0.022f)
+        }
+        "pulinho" -> {
+            arcLine(d.secondary, 0.5f, 0.5f, 0.42f, 0.2f, 200f, 140f, 0.05f)
+            circle(Dark, 0.34f, 0.47f, 0.03f)
+            circle(Dark, 0.66f, 0.47f, 0.03f)
+            eye(Dark, 0.4f, 0.62f, 0.2f, 0.2f, open)
+            eye(Dark, 0.6f, 0.62f, 0.2f, 0.2f, open)
+            if (open > 0.5f) {
+                circle(White, 0.36f, 0.58f, 0.03f)
+                circle(White, 0.56f, 0.58f, 0.03f)
+            }
+            arcLine(d.secondary, 0.5f, 0.76f, 0.08f, 0.04f, 20f, 140f, 0.02f)
+        }
+        else -> { // tita
+            eye(Dark, 0.43f, 0.58f, 0.09f, 0.11f, open)
+            eye(Dark, 0.57f, 0.58f, 0.09f, 0.11f, open)
+            circle(Dark, 0.36f, 0.5f, 0.018f)
+            circle(Dark, 0.64f, 0.5f, 0.018f)
+            circle(Dark, 0.45f, 0.48f, 0.015f)
+            circle(Dark, 0.55f, 0.48f, 0.015f)
+            oval(Color(0xFFFF8A80), 0.34f, 0.7f, 0.08f, 0.04f, alpha = 0.6f)
+            oval(Color(0xFFFF8A80), 0.66f, 0.7f, 0.08f, 0.04f, alpha = 0.6f)
+            arcLine(Dark, 0.5f, 0.7f, 0.1f, 0.05f, 20f, 140f, 0.02f)
+        }
+    }
 }

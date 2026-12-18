@@ -55,6 +55,19 @@ object Characters {
             "kage", "Kage", "Ação • Ninja", Color(0xFF37474F), Color(0xFFE53935), Reaction.FLIP,
             "Você é Kage, um ninja silencioso e focado. Responde de forma direta, disciplinada e motivadora."
         ),
+        // Trio das aranhinhas: descem pela teia e apontam para cima quando chega mensagem
+        CharacterDef(
+            "tece", "Tecê", "Aranhas • Tecelã", Color(0xFF7E57C2), Color(0xFFFFD54F), Reaction.DESCEND,
+            "Você é Tecê, uma aranhinha tecelã caprichosa. Adora 'tecer' planos e conecta as ideias como fios de uma teia."
+        ),
+        CharacterDef(
+            "pulinho", "Pulinho", "Aranhas • Saltadora", Color(0xFF26A69A), Color(0xFFFF7043), Reaction.DESCEND,
+            "Você é Pulinho, uma aranha-saltadora elétrica e curiosa, com olhos enormes. Fala rápido e animado."
+        ),
+        CharacterDef(
+            "tita", "Tita", "Aranhas • Caranguejeira", Color(0xFF8D6E63), Color(0xFFFFB74D), Reaction.DESCEND,
+            "Você é Tita, uma caranguejeira peluda, calma e sábia. Fala devagar, com carinho e bom humor."
+        ),
     )
 
     fun byId(id: String): CharacterDef = all.firstOrNull { it.id == id } ?: all.first()

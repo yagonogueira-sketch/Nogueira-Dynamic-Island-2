@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.FilledTonalButton
@@ -168,6 +169,28 @@ fun HomeScreen() {
                     Spacer(Modifier.width(6.dp))
                     Text("Expandir")
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    IslandStateManager.onNewNotification(
+                        IslandNotification(
+                            key = "demo-group-${System.currentTimeMillis()}",
+                            packageName = ctx.packageName,
+                            appName = "WhatsApp (teste)",
+                            title = "Grupo da Galera: Ana",
+                            text = "Bora marcar o cinema no sábado? 🍿",
+                            postedAt = System.currentTimeMillis(),
+                            isDemo = true,
+                            isGroup = true,
+                        )
+                    )
+                }
+            ) {
+                Icon(Icons.Rounded.Groups, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Testar mensagem de grupo")
             }
         }
 

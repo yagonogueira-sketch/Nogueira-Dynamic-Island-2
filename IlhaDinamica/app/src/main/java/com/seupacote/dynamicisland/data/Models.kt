@@ -17,6 +17,8 @@ data class IslandNotification(
     val contentIntent: PendingIntent? = null,
     val replyAction: Notification.Action? = null,
     val isDemo: Boolean = false,
+    /** true para mensagens de grupo (ex.: grupos do WhatsApp). */
+    val isGroup: Boolean = false,
 )
 
 enum class IslandMode {
@@ -35,7 +37,11 @@ enum class Reaction(val label: String) {
     FLOAT("Flutuar"),
     SQUASH("Gelatina"),
     WOBBLE("Balançar"),
+    DESCEND("Descer na teia"),
 }
+
+@Serializable
+enum class IslandPosition(val label: String) { LEFT("Esquerda"), CENTER("Centro"), RIGHT("Direita") }
 
 @Serializable
 enum class AiProvider(val label: String) { GEMINI("Gemini"), CLAUDE("Claude") }
@@ -51,7 +57,7 @@ data class IslandSettings(
     val haptics: Boolean = true,
 
     // Personagem
-    val characterId: String = "byte",
+    val characterId: String = "tece",
     val customCharacterPath: String? = null,
     val customCharacterType: CustomCharacterType? = null,
     val customCharacterName: String = "Meu personagem",
@@ -66,6 +72,7 @@ data class IslandSettings(
     val peekWidthDp: Int = 300,
     val peekHeightDp: Int = 56,
     val expandedWidthDp: Int = 360,
+    val position: IslandPosition = IslandPosition.CENTER,
     val offsetXDp: Int = 0,
     val offsetYDp: Int = 10,
     val outlineGlow: Boolean = true,
@@ -81,6 +88,10 @@ data class IslandSettings(
     val ignoreSilent: Boolean = false,
     val blockedApps: Set<String> = emptySet(),
     val showTasksInIsland: Boolean = true,
+
+    // Modo equipe: 3 personagens nas mensagens de grupo do WhatsApp
+    val groupModeEnabled: Boolean = true,
+    val groupCharacterIds: List<String> = listOf("tece", "pulinho", "tita"),
 
     // IA
     val aiProvider: AiProvider = AiProvider.GEMINI,
