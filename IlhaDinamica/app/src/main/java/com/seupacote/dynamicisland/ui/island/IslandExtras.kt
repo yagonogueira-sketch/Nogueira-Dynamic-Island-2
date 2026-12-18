@@ -130,6 +130,45 @@ fun DreamBubble(color: Color, time: () -> Float, modifier: Modifier = Modifier) 
 }
 
 // ------------------------------------------------------------------
+// Vômito de código: muito enjoado, a ilha "vomita" símbolos de programação
+// ------------------------------------------------------------------
+
+private val CODE_TOKENS = listOf("{", "}", ";", "</>", "()", "if", "0", "1", "=>", "#", "[]", "fun", "&&", "//", "null", "<?>")
+
+@Composable
+fun CodeVomit(time: () -> Float, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val styles = remember(measurer) {
+        val st = TextStyle(fontSize = 8.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+        CODE_TOKENS.map { measurer.measure(it, st) }
+    }
+    val colors = remember { listOf(Color(0xFF9CCC65), Color(0xFFC6FF00), Color(0xFF00E676), Color(0xFFFFEE58)) }
+    Canvas(modifier) {
+        val t = time()
+        val w = size.width
+        val h = size.height
+        val period = 1.3f
+        // jato saindo da esquerda (perto da "boca") em arco e caindo
+        for (i in 0 until 18) {
+            val age = ((t - i * (period / 18f)) % period + period) % period
+            val vx = w * (0.75f + 0.25f * ((i * 37) % 10) / 10f)
+            val vy = h * (1.1f + 0.5f * ((i * 53) % 10) / 10f)
+            val x = vx * age
+            val y = h * 0.55f - vy * age + h * 2.6f * age * age
+            if (x > w || y > h + 8f) continue
+            val g = styles[i % styles.size]
+            drawText(
+                g, color = colors[i % colors.size],
+                topLeft = Offset(x, y - g.size.height / 2f),
+                alpha = (1f - age / period).coerceIn(0.3f, 1f)
+            )
+        }
+        // "respingo" na base
+        drawRect(Color(0xFF9CCC65).copy(alpha = 0.25f), topLeft = Offset(w * 0.35f, h * 0.88f), size = Size(w * 0.6f, h * 0.12f))
+    }
+}
+
+// ------------------------------------------------------------------
 // Ícones do tempo (desenhados): sol, sol com nuvem, nuvem com raio; lua, lua com nuvem, lua com nuvem e raio
 // ------------------------------------------------------------------
 

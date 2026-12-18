@@ -209,6 +209,8 @@ private data class Ambience(
     val shake: Boolean = false,
     /** Cochilando: balão de sonho ao lado dos olhos. */
     val dream: Boolean = false,
+    /** Muito enjoado: vomitando códigos. */
+    val vomit: Boolean = false,
     val call: RingInfo? = null,
     val nav: NavInfo? = null,
     val weather: WeatherInfo? = null,
@@ -252,6 +254,7 @@ fun DynamicIslandUI() {
     val weather by WeatherState.info.collectAsStateWithLifecycle()
     val weatherFlash by WeatherState.flash.collectAsStateWithLifecycle()
     val faceScan by FaceScanState.scanning.collectAsStateWithLifecycle()
+    val vomiting by MoodState.vomiting.collectAsStateWithLifecycle()
 
     // Relógio de minuto em minuto (horário e feriados)
     val minute by produceState(System.currentTimeMillis()) {
@@ -326,7 +329,7 @@ fun DynamicIslandUI() {
         mood = EyeMood(
             sleepy = if (ringing != null || alarmRinging) 0f else effSleepy,
             stress = stress,
-            sick = sick,
+            sick = if (vomiting) 1f else sick,
             vibing = live == Live.MUSIC,
             scared = when {
                 alarmRinging -> 1f
@@ -340,7 +343,8 @@ fun DynamicIslandUI() {
         costume = costume,
         charging = charging && settings.chargingEffect,
         shake = ringing != null || alarmRinging,
-        dream = effSleepy > 0.3f && live == Live.NONE && !scanning && ringing == null && !alarmRinging,
+        vomit = vomiting && !locked && ringing == null,
+        dream = !vomiting && effSleepy > 0.3f && live == Live.NONE && !scanning && ringing == null && !alarmRinging,
         call = ringing,
         nav = nav,
         weather = weather,
@@ -350,7 +354,7 @@ fun DynamicIslandUI() {
 
     val visible = settings.enabled && when {
         locked -> settings.lockScreenEyes
-        settings.hideWhenIdle -> mode != IslandMode.COLLAPSED || live != Live.NONE || ambience.shake
+        settings.hideWhenIdle -> mode != IslandMode.COLLAPSED || live != Live.NONE || ambience.shake || ambience.vomit
         else -> true
     }
 
@@ -578,7 +582,7 @@ private fun IslandSurface(
     val showChargeMatrix = ambience.charging && !locked && !showMatrix
     val showGhosts = costume == Costume.HALLOWEEN && !locked
     val showConfetti = costume == Costume.CARNIVAL && !locked && !showMatrix
-    val clock = rememberClock(showNotes || showMatrix || showChargeMatrix || showGhosts || showConfetti || ambience.shake || ambience.dream)
+    val clock = rememberClock(showNotes || showMatrix || showChargeMatrix || showGhosts || showConfetti || ambience.shake || ambience.dream || ambience.vomit)
     val time = { clock.value }
 
     // Halloween: os olhos se fecham quando o fantasma passa na frente deles
@@ -897,6 +901,10 @@ private fun Collapsed(
                 }
             }
             Live.VIDEO, Live.NONE -> Unit
+        }
+        // Muito enjoado: códigos saindo da boca e caindo
+        if (ex.vomit) {
+            CodeVomit(time, Modifier.size(width = h * 1.8f, height = h))
         }
         // Cochilando: balão de sonho / "zzz" ao lado dos olhos
         if (ex.dream && live == Live.NONE) {

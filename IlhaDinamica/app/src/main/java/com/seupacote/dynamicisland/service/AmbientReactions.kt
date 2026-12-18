@@ -49,6 +49,7 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
     private val gravity = FloatArray(3)
     private var nausea = 0f
     private var lastSickAt = 0L
+    private var lastVomitAt = 0L
 
     // Qualquer app tocando áudio de mídia (WhatsApp, YouTube, Spotify, player do celular...)
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -177,12 +178,24 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
         val settings = Graph.settings.state.value
         if (settings.motionSickness) {
             val jolt = abs(g - SensorManager.GRAVITY_EARTH)
-            nausea = (nausea + if (jolt > 6f) 0.02f else -0.004f).coerceIn(0f, 1f)
+            // balançando já enjoa (sobe rápido com chacoalhão forte)
+            nausea = (nausea + when {
+                jolt > 8f -> 0.03f
+                jolt > 4.5f -> 0.015f
+                else -> -0.004f
+            }).coerceIn(0f, 1f)
             MoodState.setSick(if (nausea > 0.35f) (nausea - 0.35f) / 0.65f else 0f)
             val now = System.currentTimeMillis()
             if (nausea > 0.75f && now - lastSickAt > 12_000L) {
                 lastSickAt = now
                 IslandStateManager.react(AnimKind.SICK)
+            }
+            // Muito enjoado: vomita códigos por 4 s (no máximo a cada 15 s)
+            if (nausea > 0.92f && now - lastVomitAt > 15_000L) {
+                lastVomitAt = now
+                MoodState.setVomiting(true)
+                IslandStateManager.react(AnimKind.SICK)
+                mainHandler.postDelayed({ MoodState.setVomiting(false) }, 4_000L)
             }
         }
 

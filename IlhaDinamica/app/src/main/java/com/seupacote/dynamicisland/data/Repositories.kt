@@ -39,8 +39,28 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
         .stateIn(scope, SharingStarted.Eagerly, migrate(IslandSettings()))
 
     /** Atualiza padrões de versões antigas (ex.: v2.2 passa a aceitar música/vídeo de qualquer app). */
-    private fun migrate(s: IslandSettings): IslandSettings =
-        if (s.settingsVersion < 2) s.copy(musicAnyPlayer = true, settingsVersion = 2) else s
+    private fun migrate(s0: IslandSettings): IslandSettings {
+        var s = s0
+        if (s.settingsVersion < 2) s = s.copy(musicAnyPlayer = true, settingsVersion = 2)
+        // v2.7: óculos viraram armação + lente + tamanho
+        if (s.settingsVersion < 3) {
+            val (frame, lens) = when (s.eyes.glasses) {
+                GlassesStyle.NONE -> GlassesFrame.NONE to GlassesLens.CLEAR
+                GlassesStyle.READING -> GlassesFrame.RECT_THIN to GlassesLens.CLEAR
+                GlassesStyle.ROUND_BLUE -> GlassesFrame.ROUND to GlassesLens.BLUE
+                GlassesStyle.CLASSIC_LILAC -> GlassesFrame.CLASSIC to GlassesLens.LILAC
+                GlassesStyle.ROUND_DARK -> GlassesFrame.ROUND to GlassesLens.SUN
+                GlassesStyle.MIRROR -> GlassesFrame.BIG_ROUND to GlassesLens.MIRROR
+                GlassesStyle.SLIM_SUN -> GlassesFrame.RECT_THIN to GlassesLens.SUN
+                GlassesStyle.AVIATOR -> GlassesFrame.AVIATOR to GlassesLens.SUN
+            }
+            s = s.copy(
+                eyes = s.eyes.copy(glassesFrame = frame, glassesLens = lens, glasses = GlassesStyle.NONE),
+                settingsVersion = 3
+            )
+        }
+        return s
+    }
 
     /** Apps que já mandaram notificação: pacote -> nome. Usado na tela de filtros. */
     val seenApps: StateFlow<Map<String, String>> = store.data

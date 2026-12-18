@@ -40,7 +40,8 @@ import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.ChristmasStyle
 import com.seupacote.dynamicisland.data.CostumePick
 import com.seupacote.dynamicisland.data.DeviceType
-import com.seupacote.dynamicisland.data.GlassesStyle
+import com.seupacote.dynamicisland.data.GlassesFrame
+import com.seupacote.dynamicisland.data.GlassesLens
 import com.seupacote.dynamicisland.data.Holidays
 import com.seupacote.dynamicisland.data.WeatherState
 import com.seupacote.dynamicisland.data.IslandBackground
@@ -189,27 +190,40 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
         }
 
         SectionCard("Óculos") {
+            Text("Armação", style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(6.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassesStyle.entries.forEach { g ->
+                GlassesFrame.entries.forEach { g ->
                     FilterChip(
-                        selected = e.glasses == g,
-                        onClick = { eyes { it.copy(glasses = g) }; play(AnimKind.SURPRISED) },
-                        label = { Text(g.label + if (g.sun) " 🕶" else "") }
+                        selected = e.glassesFrame == g,
+                        onClick = { eyes { it.copy(glassesFrame = g) }; play(AnimKind.SURPRISED) },
+                        label = { Text(g.label) }
                     )
                 }
             }
-            if (e.glasses != GlassesStyle.NONE) {
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(
-                        selected = e.glassesColor == 0L,
-                        onClick = { eyes { it.copy(glassesColor = 0L) } },
-                        label = { Text("Armação padrão") }
-                    )
+            if (e.glassesFrame != GlassesFrame.NONE) {
+                Spacer(Modifier.height(10.dp))
+                Text("Lente", style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassesLens.entries.forEach { lens ->
+                        FilterChip(
+                            selected = e.glassesLens == lens,
+                            onClick = { eyes { it.copy(glassesLens = lens) } },
+                            label = { Text(lens.label + if (lens.dark) " 🕶" else "") }
+                        )
+                    }
                 }
+                SettingSlider("Tamanho dos óculos", e.glassesSize, 70..140, "%") { v -> eyes { it.copy(glassesSize = v) } }
+                Spacer(Modifier.height(4.dp))
+                FilterChip(
+                    selected = e.glassesColor == 0L,
+                    onClick = { eyes { it.copy(glassesColor = 0L) } },
+                    label = { Text("Cor padrão da armação") }
+                )
                 ColorSwatches("Cor da armação", GlassesFramePalette, e.glassesColor) { c -> eyes { it.copy(glassesColor = c) } }
                 Text(
-                    "Os óculos se mexem com os olhos: balançam com a música, escorregam com sono, pulam no susto e ficam tortos com enjoo. Os de sol sobem para a testa na leitura facial.",
+                    "Os óculos se mexem com os olhos: balançam com a música, escorregam com sono, pulam no susto e ficam tortos com enjoo. Os de lente escura sobem para a testa na leitura facial.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

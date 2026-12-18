@@ -132,11 +132,41 @@ data class EyeSettings(
     /** Os olhos seguem a inclinação do celular. */
     val followMotion: Boolean = true,
     val customIrisPath: String? = null,
-    /** Óculos nos olhos (se mexem junto com eles). */
+    /** (v2.6) modelo único de óculos — convertido para armação + lente. */
     val glasses: GlassesStyle = GlassesStyle.NONE,
-    /** Cor da armação (0 = cor padrão do modelo). */
+    /** Cor da armação (0 = cor padrão da armação). */
     val glassesColor: Long = 0,
+    /** Óculos: armação, lente e tamanho (%) — se mexem junto com os olhos. */
+    val glassesFrame: GlassesFrame = GlassesFrame.NONE,
+    val glassesLens: GlassesLens = GlassesLens.CLEAR,
+    val glassesSize: Int = 100,
 )
+
+/** Armações dos óculos. */
+@Serializable
+enum class GlassesFrame(val label: String, val thin: Boolean) {
+    NONE("Sem óculos", false),
+    ROUND("Redonda grossa", false),
+    ROUND_THIN("Redonda fina", true),
+    BIG_ROUND("Redonda grande", false),
+    CLASSIC("Clássica", false),
+    SQUARE("Quadrada grossa", false),
+    RECT_THIN("Retangular fina", true),
+    CAT_EYE("Gatinho", false),
+    AVIATOR("Aviador", true),
+}
+
+/** Lentes dos óculos. dark = lente escura (de sol / espelhada). */
+@Serializable
+enum class GlassesLens(val label: String, val tint: Long, val dark: Boolean) {
+    CLEAR("Transparente", 0x1AE3F2FD, false),
+    SUN("De sol", 0xD01C1D20, true),
+    LILAC("Lilás", 0x709575CD, false),
+    PINK("Rosa", 0x70F48FB1, false),
+    YELLOW("Amarelo", 0x70FFD54F, false),
+    BLUE("Azul", 0x707986CB, false),
+    MIRROR("Espelhada", 0xC0454A52, true),
+}
 
 /** Modelos de óculos. sun = lente escura de sol. */
 @Serializable

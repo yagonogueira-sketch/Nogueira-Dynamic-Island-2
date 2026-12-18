@@ -267,6 +267,11 @@ object MoodState {
     fun setSleepy(v: Float) = set(_sleepy, v)
     fun setStress(v: Float) = set(_stress, v)
     fun setSick(v: Float) = set(_sick, v)
+
+    /** Muito enjoado: vomita códigos de programação por alguns segundos. */
+    private val _vomiting = MutableStateFlow(false)
+    val vomiting: StateFlow<Boolean> = _vomiting.asStateFlow()
+    fun setVomiting(on: Boolean) { if (_vomiting.value != on) _vomiting.value = on }
     fun setAudio(on: Boolean) { if (_audio.value != on) _audio.value = on }
     fun setCharging(on: Boolean) { if (_charging.value != on) _charging.value = on }
 

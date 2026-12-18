@@ -44,7 +44,8 @@ import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.EyeSettings
 import com.seupacote.dynamicisland.data.EyeShape
 import com.seupacote.dynamicisland.data.EyeStyle
-import com.seupacote.dynamicisland.data.GlassesStyle
+import com.seupacote.dynamicisland.data.GlassesFrame
+import com.seupacote.dynamicisland.data.GlassesLens
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -294,8 +295,8 @@ fun EyesView(
         drawEye(Offset(size.width * 0.28f, size.height / 2f), r, eyes, angle, left, isRight = false, customBitmap)
         drawEye(Offset(size.width * 0.72f, size.height / 2f), r, eyes, angle, right, isRight = true, customBitmap)
         // Óculos: se mexem junto com os olhos
-        if (eyes.glasses != GlassesStyle.NONE) {
-            drawGlasses(eyes.glasses, eyes.glassesColor, r, left, right, t, mood)
+        if (eyes.glassesFrame != GlassesFrame.NONE) {
+            drawGlasses(eyes.glassesFrame, eyes.glassesLens, eyes.glassesSize / 100f, eyes.glassesColor, r, left, right, t, mood)
         }
         // Leitura facial: uma linha de "scanner" passando pelos olhos
         if (mood.scanning) {
@@ -927,7 +928,9 @@ private fun DrawScope.drawExpressiveEye(c0: Offset, r: Float, s: EyeSettings, f:
  *  - um brilho passa pelas lentes de vez em quando
  */
 private fun DrawScope.drawGlasses(
-    style: GlassesStyle,
+    frameStyle: GlassesFrame,
+    lensStyle: GlassesLens,
+    sizeFactor: Float,
     colorOverride: Long,
     r: Float,
     l: EyeFrame,
@@ -937,6 +940,7 @@ private fun DrawScope.drawGlasses(
 ) {
     val w = size.width
     val h = size.height
+    val k = sizeFactor.coerceIn(0.7f, 1.4f)
     val bounce = (l.bounce + rt.bounce) / 2f
     val scale = (l.scale + rt.scale) / 2f
     val happy = max(l.happy, rt.happy)
@@ -947,52 +951,47 @@ private fun DrawScope.drawGlasses(
         r * 0.18f * sleepy + r * 0.15f * closedness * sleepy -  // escorrega com sono
         r * 0.28f * surprise -                                   // pula no susto
         r * 0.1f * happy                                         // bochechas empurram ao sorrir
-    if (mood.scanning && style.sun) dy -= r * 1.15f              // óculos de sol sobem para a testa
+    if (mood.scanning && lensStyle.dark) dy -= r * 1.15f * k     // óculos escuros sobem para a testa
     val tilt = max(l.sick, rt.sick) * 10f * sin(t * 2.3f) +
         max(l.dizzy, rt.dizzy) * 14f * sin(t * 6f) +
         (if (mood.vibrate) sin(t * 80f) * 3f else 0f)
     val dx = ((l.look.x + rt.look.x) / 2f).coerceIn(-1f, 1f) * r * 0.08f  // acompanha um pouquinho o olhar
 
-    val c1 = Offset(w * 0.28f + dx, h / 2f + dy)
-    val c2 = Offset(w * 0.72f + dx, h / 2f + dy)
+    // Óculos maiores afastam as lentes do centro (para não se sobreporem); menores aproximam
+    val spread = (k - 1f) * r * 0.95f
+    val c1 = Offset(w * 0.28f + dx - spread, h / 2f + dy)
+    val c2 = Offset(w * 0.72f + dx + spread, h / 2f + dy)
     val center = Offset(w / 2f + dx, h / 2f + dy)
 
-    val frame = if (colorOverride != 0L) Color(colorOverride) else when (style) {
-        GlassesStyle.READING, GlassesStyle.SLIM_SUN -> Color(0xFFB0BEC5)
-        GlassesStyle.AVIATOR -> Color(0xFFD4AF37)
+    val frame = if (colorOverride != 0L) Color(colorOverride) else when (frameStyle) {
+        GlassesFrame.ROUND_THIN, GlassesFrame.RECT_THIN -> Color(0xFFB0BEC5)
+        GlassesFrame.AVIATOR -> Color(0xFFD4AF37)
         else -> Color(0xFF111214)
     }
-    val lens = when (style) {
-        GlassesStyle.READING -> Color(0x1AE3F2FD)
-        GlassesStyle.ROUND_BLUE -> Color(0x667986CB)
-        GlassesStyle.CLASSIC_LILAC -> Color(0x669575CD)
-        GlassesStyle.ROUND_DARK -> Color(0xCC2B2D31)
-        GlassesStyle.MIRROR -> Color(0xC0454A52)
-        GlassesStyle.SLIM_SUN -> Color(0xD01C1D20)
-        GlassesStyle.AVIATOR -> Color(0xB8384048)
-        GlassesStyle.NONE -> Color.Transparent
-    }
-    val thick = when (style) {
-        GlassesStyle.READING, GlassesStyle.SLIM_SUN, GlassesStyle.AVIATOR -> r * 0.08f
-        else -> r * 0.2f
-    }
-    val gs = scale.coerceIn(0.9f, 1.25f)
+    val lens = Color(lensStyle.tint)
+    val thick = r * (if (frameStyle.thin) 0.08f else 0.2f) * k.coerceAtMost(1.2f)
+    val gs = scale.coerceIn(0.9f, 1.25f) * k
 
     fun lensPath(c: Offset, isRight: Boolean): Path = Path().apply {
         val side = if (isRight) 1f else -1f
-        when (style) {
-            GlassesStyle.ROUND_BLUE, GlassesStyle.ROUND_DARK, GlassesStyle.MIRROR -> {
-                val rr = r * (if (style == GlassesStyle.MIRROR) 1.07f else 1.03f) * gs
+        when (frameStyle) {
+            GlassesFrame.ROUND, GlassesFrame.ROUND_THIN, GlassesFrame.BIG_ROUND -> {
+                val rr = r * (if (frameStyle == GlassesFrame.BIG_ROUND) 1.07f else 1.0f) * gs
                 addOval(Rect(c.x - rr, c.y - rr, c.x + rr, c.y + rr))
             }
-            GlassesStyle.READING, GlassesStyle.SLIM_SUN -> {
-                val hw = r * 1.08f * gs
-                val hh = r * (if (style == GlassesStyle.SLIM_SUN) 0.62f else 0.78f) * gs
-                addRoundRect(RoundRect(c.x - hw, c.y - hh, c.x + hw, c.y + hh, CornerRadius(r * 0.3f)))
+            GlassesFrame.RECT_THIN -> {
+                val hw = r * 1.06f * gs
+                val hh = r * 0.7f * gs
+                addRoundRect(RoundRect(c.x - hw, c.y - hh, c.x + hw, c.y + hh, CornerRadius(r * 0.3f * gs)))
             }
-            GlassesStyle.CLASSIC_LILAC -> {
-                // armação clássica: mais larga em cima, cantos de fora levantados
-                val hw = r * 1.1f * gs
+            GlassesFrame.SQUARE -> {
+                val hw = r * 1.04f * gs
+                val hh = r * 0.88f * gs
+                addRoundRect(RoundRect(c.x - hw, c.y - hh, c.x + hw, c.y + hh, CornerRadius(r * 0.18f * gs)))
+            }
+            GlassesFrame.CLASSIC -> {
+                // mais larga em cima, cantos de fora levantados
+                val hw = r * 1.06f * gs
                 val hh = r * 0.85f * gs
                 moveTo(c.x - side * hw * 0.95f, c.y - hh * 0.8f)
                 lineTo(c.x + side * hw, c.y - hh)
@@ -1001,9 +1000,20 @@ private fun DrawScope.drawGlasses(
                 quadraticTo(c.x - side * hw * 1.02f, c.y, c.x - side * hw * 0.95f, c.y - hh * 0.8f)
                 close()
             }
-            GlassesStyle.AVIATOR -> {
-                // gota: reta em cima, arredondada e mais funda do lado de dentro
-                val hw = r * 1.1f * gs
+            GlassesFrame.CAT_EYE -> {
+                // gatinho: ponta bem levantada para fora
+                val hw = r * 1.06f * gs
+                val hh = r * 0.75f * gs
+                moveTo(c.x - side * hw * 0.9f, c.y - hh * 0.55f)
+                quadraticTo(c.x, c.y - hh * 0.95f, c.x + side * hw * 1.18f, c.y - hh * 1.25f)
+                quadraticTo(c.x + side * hw * 1.0f, c.y + hh * 0.5f, c.x + side * hw * 0.35f, c.y + hh * 0.95f)
+                quadraticTo(c.x - side * hw * 0.6f, c.y + hh * 1.05f, c.x - side * hw * 0.95f, c.y + hh * 0.2f)
+                quadraticTo(c.x - side * hw * 1.0f, c.y - hh * 0.3f, c.x - side * hw * 0.9f, c.y - hh * 0.55f)
+                close()
+            }
+            GlassesFrame.AVIATOR -> {
+                // gota: reta em cima, mais funda do lado de dentro
+                val hw = r * 1.06f * gs
                 val hh = r * 0.95f * gs
                 moveTo(c.x - side * hw, c.y - hh * 0.75f)
                 lineTo(c.x + side * hw, c.y - hh * 0.8f)
@@ -1012,7 +1022,7 @@ private fun DrawScope.drawGlasses(
                 quadraticTo(c.x - side * hw * 1.05f, c.y - hh * 0.4f, c.x - side * hw, c.y - hh * 0.75f)
                 close()
             }
-            GlassesStyle.NONE -> Unit
+            GlassesFrame.NONE -> Unit
         }
     }
 
@@ -1021,39 +1031,37 @@ private fun DrawScope.drawGlasses(
         val p2 = lensPath(c2, isRight = true)
         // hastes (de lado, só um pedacinho aparece)
         val armY = c1.y - r * 0.45f * gs
-        drawLine(frame, Offset(c1.x - r * 1.05f * gs, armY), Offset(c1.x - r * 1.45f * gs, armY - r * 0.05f), strokeWidth = thick * 0.8f, cap = StrokeCap.Round)
-        drawLine(frame, Offset(c2.x + r * 1.05f * gs, armY), Offset(c2.x + r * 1.45f * gs, armY - r * 0.05f), strokeWidth = thick * 0.8f, cap = StrokeCap.Round)
+        drawLine(frame, Offset(c1.x - r * 1.02f * gs, armY), Offset(c1.x - r * 1.42f * gs, armY - r * 0.05f), strokeWidth = thick * 0.8f, cap = StrokeCap.Round)
+        drawLine(frame, Offset(c2.x + r * 1.02f * gs, armY), Offset(c2.x + r * 1.42f * gs, armY - r * 0.05f), strokeWidth = thick * 0.8f, cap = StrokeCap.Round)
         // ponte
         val bridge = Path().apply {
-            moveTo(c1.x + r * 0.98f * gs, c1.y - r * 0.25f)
-            quadraticTo(center.x, c1.y - r * 0.55f, c2.x - r * 0.98f * gs, c2.y - r * 0.25f)
+            moveTo(c1.x + r * 0.95f * gs, c1.y - r * 0.25f * gs)
+            quadraticTo(center.x, c1.y - r * 0.55f * gs, c2.x - r * 0.95f * gs, c2.y - r * 0.25f * gs)
         }
         drawPath(bridge, frame, style = Stroke(width = thick * 0.9f, cap = StrokeCap.Round))
-        if (style == GlassesStyle.AVIATOR) {
+        if (frameStyle == GlassesFrame.AVIATOR) {
             // barra dupla do aviador
-            drawLine(frame, Offset(c1.x + r * 0.7f, c1.y - r * 0.78f), Offset(c2.x - r * 0.7f, c2.y - r * 0.78f), strokeWidth = thick, cap = StrokeCap.Round)
+            drawLine(frame, Offset(c1.x + r * 0.7f * gs, c1.y - r * 0.78f * gs), Offset(c2.x - r * 0.7f * gs, c2.y - r * 0.78f * gs), strokeWidth = thick, cap = StrokeCap.Round)
         }
 
         for (p in listOf(p1, p2)) {
             clipPath(p) {
-                // lente: cor + degradê (mais escura em cima nas de sol)
-                drawRect(lens, topLeft = Offset(0f, -h), size = Size(w, h * 3f))
-                if (style.sun) {
+                // lente: cor + degradê (mais escura em cima nas escuras)
+                drawRect(lens, topLeft = Offset(-w, -h), size = Size(w * 3f, h * 3f))
+                if (lensStyle.dark) {
                     drawRect(
-                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Transparent), startY = c1.y - r, endY = c1.y + r),
-                        topLeft = Offset(0f, -h), size = Size(w, h * 3f)
+                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Transparent), startY = c1.y - r * gs, endY = c1.y + r * gs),
+                        topLeft = Offset(-w, -h), size = Size(w * 3f, h * 3f)
                     )
                 }
-                // espelhado: faixas de reflexo na diagonal
-                if (style == GlassesStyle.MIRROR) {
-                    for (k in 0..2) {
-                        val x0 = c1.x - r * 1.6f + k * r * 0.55f
-                        rotate(-35f, Offset(x0, c1.y)) {
-                            drawRect(Color.White.copy(alpha = 0.55f - k * 0.12f), topLeft = Offset(x0, c1.y - r * 3f), size = Size(r * 0.18f, r * 6f))
-                        }
-                        val x1 = c2.x - r * 1.6f + k * r * 0.55f
-                        rotate(-35f, Offset(x1, c2.y)) {
-                            drawRect(Color.White.copy(alpha = 0.55f - k * 0.12f), topLeft = Offset(x1, c2.y - r * 3f), size = Size(r * 0.18f, r * 6f))
+                // espelhada: faixas de reflexo na diagonal
+                if (lensStyle == GlassesLens.MIRROR) {
+                    for (i in 0..2) {
+                        for (c in listOf(c1, c2)) {
+                            val x0 = c.x - r * 1.6f * gs + i * r * 0.55f * gs
+                            rotate(-35f, Offset(x0, c.y)) {
+                                drawRect(Color.White.copy(alpha = 0.55f - i * 0.12f), topLeft = Offset(x0, c.y - r * 3f), size = Size(r * 0.18f * gs, r * 6f))
+                            }
                         }
                     }
                 }
@@ -1066,16 +1074,13 @@ private fun DrawScope.drawGlasses(
                     }
                 } else {
                     // reflexo parado no canto
-                    drawLine(
-                        Color.White.copy(alpha = if (style.sun) 0.35f else 0.5f),
-                        Offset(c1.x - r * 0.6f, c1.y - r * 0.35f), Offset(c1.x - r * 0.25f, c1.y - r * 0.7f),
-                        strokeWidth = r * 0.1f, cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        Color.White.copy(alpha = if (style.sun) 0.35f else 0.5f),
-                        Offset(c2.x - r * 0.6f, c2.y - r * 0.35f), Offset(c2.x - r * 0.25f, c2.y - r * 0.7f),
-                        strokeWidth = r * 0.1f, cap = StrokeCap.Round
-                    )
+                    for (c in listOf(c1, c2)) {
+                        drawLine(
+                            Color.White.copy(alpha = if (lensStyle.dark) 0.35f else 0.5f),
+                            Offset(c.x - r * 0.6f * gs, c.y - r * 0.35f * gs), Offset(c.x - r * 0.25f * gs, c.y - r * 0.7f * gs),
+                            strokeWidth = r * 0.1f, cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
             // armação
