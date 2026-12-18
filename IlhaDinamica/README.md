@@ -17,7 +17,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 
 > Troque `com.seupacote.dynamicisland` pelo seu pacote antes de publicar.
 
-## O que o app faz (v2.1)
+## O que o app faz (v2.2)
 
 | Recurso | Como funciona |
 |---|---|
@@ -36,6 +36,13 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 | **Downloads** | A borda carrega junto com a porcentagem do download, com letras caindo estilo Matrix ao fundo. |
 | **Card compacto** | Um toque abre um retângulo com hora, aviso, música, foco, download, agenda e atalhos. |
 | **Qualquer aparelho** | O tamanho se adapta à tela (celular ou tablet), a ilha se alinha à câmera frontal e se reposiciona ao girar a tela. |
+| **Horário (v2.2)** | Das 21h às 6h59 os olhos vão ficando sonolentos e ganham um gorro de pijama; usar muito o celular de madrugada sem bloquear deixa os olhos estressados. |
+| **Enjoo** | Muito movimento seguido deixa os olhos verdes, balançando e enjoados. |
+| **Música de qualquer app** | Spotify, YouTube, WhatsApp ou o player do celular: a ilha balança no ritmo e fecha os olhos curtindo. |
+| **Fantasias** | Carnaval (máscara e confete), Páscoa (orelhas de coelho), São João (chapéu de palha), Halloween (abóbora e fantasmas — os olhos fecham quando o fantasma passa) e Natal (gorro e barba de Papai Noel ou gorro verde). |
+| **Fundo** | Imagem própria no fundo da ilha e raios caindo enquanto carrega. |
+| **Estilo Expressivo** | Olhos de desenho com pálpebras e sobrancelhas que mudam de expressão sozinhos. |
+| **Leve** | APK otimizado (R8, ~2 MB), animações a no máximo 30 quadros por segundo e só quando visíveis. |
 
 ### Gestos
 - **Toque**: abre/fecha · **Deslizar para baixo**: expande · **para cima**: recolhe
