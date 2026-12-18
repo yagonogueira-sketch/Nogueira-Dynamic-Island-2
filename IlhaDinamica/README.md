@@ -17,7 +17,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 
 > Troque `com.seupacote.dynamicisland` pelo seu pacote antes de publicar.
 
-## O que o app faz (v2.8)
+## O que o app faz (v2.9)
 
 | Recurso | Como funciona |
 |---|---|
@@ -57,6 +57,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 | **Enjoo e vômito de código** | Balançando o celular os olhos enjoam; muito enjoados, vomitam códigos de programação. |
 | **Avisos fluidos (v2.8)** | Mensagem, reunião, bem-estar, pesquisa e download abrem sem trancos (a janela já cresce antes da animação). |
 | **Alerta vermelho** | Celular muito quente, sem memória ou travando: a ilha pulsa em vermelho, olhos vermelhos e o motivo ao lado. |
+| **Bateria (v2.9)** | Abaixo de 10%: alerta vermelho (some quando passa de 10% carregando). Carregando acima de 85%: a ilha fica verde com a porcentagem. |
 | **Desfoque ajustável** | No modo vidro, escolha de 0 a 100% quanto o fundo fica desfocado com o card aberto. |
 
 ### Gestos
