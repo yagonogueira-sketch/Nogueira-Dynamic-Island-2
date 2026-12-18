@@ -9,6 +9,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -30,12 +31,16 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
     private val key = stringPreferencesKey("settings")
     private val seenKey = stringPreferencesKey("seen_apps")
 
+    // Só decodifica de novo quando o texto das configurações muda de verdade
     val state: StateFlow<IslandSettings> = store.data
-        .map { prefs ->
-            prefs[key]?.let { runCatching { AppJson.decodeFromString<IslandSettings>(it) }.getOrNull() }
-                ?: IslandSettings()
-        }
-        .stateIn(scope, SharingStarted.Eagerly, IslandSettings())
+        .map { prefs -> prefs[key] }
+        .distinctUntilChanged()
+        .map { json -> migrate(json?.let { runCatching { AppJson.decodeFromString<IslandSettings>(it) }.getOrNull() } ?: IslandSettings()) }
+        .stateIn(scope, SharingStarted.Eagerly, migrate(IslandSettings()))
+
+    /** Atualiza padrões de versões antigas (ex.: v2.2 passa a aceitar música/vídeo de qualquer app). */
+    private fun migrate(s: IslandSettings): IslandSettings =
+        if (s.settingsVersion < 2) s.copy(musicAnyPlayer = true, settingsVersion = 2) else s
 
     /** Apps que já mandaram notificação: pacote -> nome. Usado na tela de filtros. */
     val seenApps: StateFlow<Map<String, String>> = store.data
@@ -51,7 +56,7 @@ class SettingsRepository(context: Context, private val scope: CoroutineScope) {
                 val current = prefs[key]?.let {
                     runCatching { AppJson.decodeFromString<IslandSettings>(it) }.getOrNull()
                 } ?: IslandSettings()
-                prefs[key] = AppJson.encodeToString(transform(current))
+                prefs[key] = AppJson.encodeToString(transform(migrate(current)))
             }
         }
     }

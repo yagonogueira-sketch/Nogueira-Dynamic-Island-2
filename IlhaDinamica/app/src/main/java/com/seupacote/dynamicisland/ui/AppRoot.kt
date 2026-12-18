@@ -108,7 +108,7 @@ fun AppRoot(requestedTab: String?, onTabConsumed: () -> Unit) {
                     when (route) {
                         Tab.AGENDA.route -> AgendaScreen()
                         Tab.FOCUS.route -> FocusScreen()
-                        Tab.EYES.route -> EyesScreen()
+                        Tab.EYES.route -> EyesScreen(onOpenNotifications = { showAlerts = true })
                         Tab.AI.route -> AiScreen()
                         else -> HomeScreen(onOpenNotifications = { showAlerts = true })
                     }

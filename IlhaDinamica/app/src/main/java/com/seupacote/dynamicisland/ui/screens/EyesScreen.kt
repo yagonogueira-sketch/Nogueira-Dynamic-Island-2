@@ -21,6 +21,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +35,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seupacote.dynamicisland.data.AnimKind
+import com.seupacote.dynamicisland.data.ChristmasStyle
+import com.seupacote.dynamicisland.data.CostumePick
+import com.seupacote.dynamicisland.data.Holidays
 import com.seupacote.dynamicisland.data.EyeSettings
 import com.seupacote.dynamicisland.data.EyeShape
 import com.seupacote.dynamicisland.data.EyeStyle
@@ -48,14 +52,18 @@ import java.io.File
 private val EyePalette = listOf(
     0xFF4CF0B0, 0xFF00E5FF, 0xFF42A5F5, 0xFF7C4DFF, 0xFFE040FB, 0xFFFF4081,
     0xFFFF5252, 0xFFFF9100, 0xFFFFD740, 0xFF76FF03, 0xFFFFFFFF,
+    // castanho, azul e verde (cores de olho)
+    0xFF8D5524, 0xFF5D3A1A, 0xFF1E88E5, 0xFF0D47A1, 0xFF43A047, 0xFF1B5E20,
 )
 private val EyeAccentPalette = listOf(
     0xFFE9FFF6, 0xFFFFFFFF, 0xFFB2EBF2, 0xFFE1BEE7, 0xFFFFE0B2, 0xFF7C4DFF, 0xFF00E5FF, 0xFFFFD740, 0xFF212121,
+    // castanho, azul e verde também no centro
+    0xFFC68642, 0xFF8D5524, 0xFF90CAF9, 0xFF1E88E5, 0xFFA5D6A7, 0xFF43A047,
 )
 
 /** Aba Olhos: estilo, cores e animações dos olhos + aparência da ilha. */
 @Composable
-fun EyesScreen() {
+fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
     val ctx = LocalContext.current
     val s by Graph.settings.state.collectAsStateWithLifecycle()
     val e = s.eyes
@@ -77,6 +85,17 @@ fun EyesScreen() {
         if (path != null) eyes { it.copy(style = EyeStyle.CUSTOM, customIrisPath = path) }
         else Toast.makeText(ctx, "Não consegui usar essa imagem.", Toast.LENGTH_SHORT).show()
         pending = null
+    }
+
+    // Imagem de fundo da ilha
+    var pendingBg by remember { mutableStateOf<Uri?>(null) }
+    val bgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { pendingBg = it }
+    LaunchedEffect(pendingBg) {
+        val uri = pendingBg ?: return@LaunchedEffect
+        val path = withContext(Dispatchers.IO) { importImage(ctx, uri, "background", "fundo") }
+        if (path != null) Graph.settings.update { it.copy(islandBgPath = path) }
+        else Toast.makeText(ctx, "Não consegui usar essa imagem.", Toast.LENGTH_SHORT).show()
+        pendingBg = null
     }
 
     Column(
@@ -105,6 +124,7 @@ fun EyesScreen() {
                     AnimKind.SLEEPY to "Sono",
                     AnimKind.DIZZY to "Tonto",
                     AnimKind.LOOK_AROUND to "Olhar em volta",
+                    AnimKind.SICK to "Enjoado",
                 ).forEach { (k, label) -> AssistChip(onClick = { play(k) }, label = { Text(label) }) }
             }
         }
@@ -136,6 +156,12 @@ fun EyesScreen() {
                     }
                 }
             }
+            if (e.style == EyeStyle.EXPRESSIVE) {
+                Text(
+                    "Troca de expressão sozinho (travesso, desconfiado, convencido, curioso) e reage a tudo: bravo, surpreso, feliz, sono e enjoo.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (e.style.rotates) {
                 SettingSlider("Velocidade do giro", e.spinRpm, 1..30, " rpm") { v -> eyes { it.copy(spinRpm = v) } }
                 Text(
@@ -165,7 +191,82 @@ fun EyesScreen() {
                 s.ambientReactions
             ) { v -> Graph.settings.update { it.copy(ambientReactions = v) } }
             SettingSwitch("Ficar tonto ao chacoalhar", null, s.shakeReaction) { v -> Graph.settings.update { it.copy(shakeReaction = v) } }
+            SettingSwitch(
+                "Ficar enjoado com muito movimento",
+                "Se o celular se mexer muito por alguns segundos, os olhos ficam verdes e balançando",
+                s.motionSickness
+            ) { v -> Graph.settings.update { it.copy(motionSickness = v) } }
             SettingSwitch("Vibrar ao reagir", null, s.haptics) { v -> Graph.settings.update { it.copy(haptics = v) } }
+        }
+
+        SectionCard("Horário") {
+            SettingSwitch(
+                "Olhos com sono à noite",
+                "Ficam sonolentos à noite e estressados se você usar muito o celular sem bloquear",
+                s.nightMood
+            ) { v -> Graph.settings.update { it.copy(nightMood = v) } }
+            SettingSlider("A noite começa às", s.nightStartHour, 18..23, "h") { v -> Graph.settings.update { it.copy(nightStartHour = v) } }
+            SettingSlider("A noite termina às", s.nightEndHour, 4..10, "h") { v -> Graph.settings.update { it.copy(nightEndHour = v) } }
+            SettingSwitch("Gorro de pijama à noite", null, s.pajamaHat) { v -> Graph.settings.update { it.copy(pajamaHat = v) } }
+        }
+
+        SectionCard("Fantasias de feriado") {
+            val today = remember(s) { Holidays.costume(s, Holidays.isNight(s)) }
+            Text(
+                "Agora: ${today.label}",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CostumePick.entries.forEach { c ->
+                    FilterChip(selected = s.costumePick == c, onClick = { Graph.settings.update { it.copy(costumePick = c) } }, label = { Text(c.label) })
+                }
+            }
+            Text(
+                "Pela data: Carnaval (máscara), Páscoa (orelhas de coelho), junho (chapéu de palha), Halloween (abóbora e fantasmas) e Natal.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("No Natal", style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChristmasStyle.entries.forEach { c ->
+                    FilterChip(selected = s.christmasStyle == c, onClick = { Graph.settings.update { it.copy(christmasStyle = c) } }, label = { Text(c.label) })
+                }
+            }
+        }
+
+        SectionCard("Fundo da ilha") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = { bgPicker.launch(arrayOf("image/*")) },
+                    label = { Text(if (s.islandBgPath == null) "Escolher imagem" else "Trocar imagem") }
+                )
+                if (s.islandBgPath != null) {
+                    AssistChip(onClick = { Graph.settings.update { it.copy(islandBgPath = null) } }, label = { Text("Remover") })
+                }
+            }
+            if (s.islandBgPath != null) {
+                SettingSlider("Intensidade da imagem", (s.islandBgAlpha * 100).toInt(), 15..100, "%") { v ->
+                    Graph.settings.update { it.copy(islandBgAlpha = v / 100f) }
+                }
+            }
+            SettingSwitch("Raios ao carregar", "Raios caindo no fundo da ilha enquanto o celular carrega", s.chargingEffect) { v ->
+                Graph.settings.update { it.copy(chargingEffect = v) }
+            }
+        }
+
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Notificações na ilha", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Escolha de quais apps você quer ver as notificações",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = onOpenNotifications) { Text("Escolher apps") }
+            }
         }
 
         SectionCard("Tela bloqueada") {
@@ -249,10 +350,13 @@ fun EyesScreen() {
 }
 
 /** Copia a imagem da íris escolhida para a pasta privada do app. */
-private fun importIris(ctx: Context, uri: Uri): String? = try {
-    val dir = File(ctx.filesDir, "eyes").apply { mkdirs() }
+private fun importIris(ctx: Context, uri: Uri): String? = importImage(ctx, uri, "eyes", "iris")
+
+/** Copia uma imagem escolhida para a pasta privada do app (apagando a anterior). */
+private fun importImage(ctx: Context, uri: Uri, folder: String, prefix: String): String? = try {
+    val dir = File(ctx.filesDir, folder).apply { mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
-    val out = File(dir, "iris_${System.currentTimeMillis()}.img")
+    val out = File(dir, "${prefix}_${System.currentTimeMillis()}.img")
     val input = ctx.contentResolver.openInputStream(uri)
     if (input == null) null else {
         input.use { inp -> out.outputStream().use { inp.copyTo(it) } }

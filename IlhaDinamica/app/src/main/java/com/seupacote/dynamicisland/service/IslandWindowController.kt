@@ -218,7 +218,7 @@ class IslandWindowController(
             }
         }
         val top = if (belowStatusBar) statusBarHeightPx() else 0
-        params.y = top + ((yDp - overflow) * density).roundToInt()
+        params.y = top + ((yDp - IslandLayout.OVERFLOW_TOP_DP) * density).roundToInt()
     }
 
     private companion object {

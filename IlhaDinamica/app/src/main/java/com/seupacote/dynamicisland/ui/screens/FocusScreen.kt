@@ -181,11 +181,11 @@ fun FocusScreen() {
 
         // ---------------- Música ----------------
         SectionCard("Música") {
-            SettingSwitch("Mostrar música na ilha", "Spotify, YouTube e YouTube Music", s.musicEnabled) { v ->
+            SettingSwitch("Mostrar música na ilha", "Spotify, YouTube, WhatsApp, player do celular... a ilha curte junto", s.musicEnabled) { v ->
                 Graph.settings.update { it.copy(musicEnabled = v) }
                 MediaWatcher.refresh()
             }
-            SettingSwitch("Qualquer player", "Também mostra outros apps de música e vídeo", s.musicAnyPlayer) { v ->
+            SettingSwitch("Qualquer app", "Mostra capa e controles de qualquer app de música ou vídeo", s.musicAnyPlayer) { v ->
                 Graph.settings.update { it.copy(musicAnyPlayer = v) }
                 MediaWatcher.refresh()
             }

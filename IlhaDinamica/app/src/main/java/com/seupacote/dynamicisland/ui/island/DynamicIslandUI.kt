@@ -68,7 +68,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,6 +81,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -109,7 +114,12 @@ import com.seupacote.dynamicisland.data.MediaState
 import com.seupacote.dynamicisland.data.MotionState
 import com.seupacote.dynamicisland.data.NotifKind
 import com.seupacote.dynamicisland.data.TaskItem
+import com.seupacote.dynamicisland.data.Costume
+import com.seupacote.dynamicisland.data.Holidays
+import com.seupacote.dynamicisland.data.MoodState
+import com.seupacote.dynamicisland.eyes.EyeMood
 import com.seupacote.dynamicisland.eyes.EyesView
+import com.seupacote.dynamicisland.eyes.rememberClock
 import com.seupacote.dynamicisland.eyes.rememberEyeAnim
 import com.seupacote.dynamicisland.service.IslandNotificationListener
 import com.seupacote.dynamicisland.service.NotificationActions
@@ -124,7 +134,10 @@ import java.util.Locale
  */
 object IslandLayout {
     const val OVERFLOW_DP = 8
-    const val OVERFLOW_BOTTOM_DP = 8
+    /** Em cima sobra mais espaço para os chapéus e as orelhas das fantasias. */
+    const val OVERFLOW_TOP_DP = 16
+    /** Embaixo sobra espaço para a barba do Papai Noel. */
+    const val OVERFLOW_BOTTOM_DP = 12
 }
 
 /** Lembra a última animação tocada, para não repetir quando a ilha reaparece. */
@@ -139,6 +152,13 @@ private data class IslandColors(val bg: Color, val accent: Color, val text: Colo
 
 /** O que está "ao vivo" na ilha. */
 private enum class Live { NONE, DOWNLOAD, FOCUS, VIDEO, MUSIC }
+
+/** Tudo que muda o "clima" da ilha: humor, fantasia, carregador. */
+private data class Ambience(
+    val mood: EyeMood,
+    val costume: Costume,
+    val charging: Boolean,
+)
 
 /** Medidas da ilha já ajustadas ao tamanho da tela. */
 private class Dims(s: IslandSettings, val scale: Float, screenWidth: Dp) {
@@ -164,6 +184,21 @@ fun DynamicIslandUI() {
     val focus by FocusTimer.state.collectAsStateWithLifecycle()
     val events by CalendarState.upcoming.collectAsStateWithLifecycle()
     val download by DownloadState.info.collectAsStateWithLifecycle()
+    val sleepy by MoodState.sleepy.collectAsStateWithLifecycle()
+    val stress by MoodState.stress.collectAsStateWithLifecycle()
+    val sick by MoodState.sick.collectAsStateWithLifecycle()
+    val audio by MoodState.audio.collectAsStateWithLifecycle()
+    val charging by MoodState.charging.collectAsStateWithLifecycle()
+
+    // Relógio de minuto em minuto (horário e feriados)
+    val minute by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    val night = remember(minute, settings) { Holidays.isNight(settings) }
+    val costume = remember(minute, settings, night) { Holidays.costume(settings, night) }
 
     // Adapta a qualquer celular ou tablet: escala pela menor largura da tela
     val config = LocalConfiguration.current
@@ -173,14 +208,27 @@ fun DynamicIslandUI() {
     // Na tela bloqueada fica só a pílula com os olhos (nada de notificação)
     val mode = if (locked) IslandMode.COLLAPSED else rawMode
     val m = media
+    val videoPlaying = m != null && m.playing && m.isVideo
+    // Qualquer música tocando (Spotify, YouTube, WhatsApp, player do celular...): a ilha curte junto
+    val musicPlaying = settings.musicEnabled && !videoPlaying && ((m != null && m.playing) || audio)
     val live = when {
         locked -> Live.NONE
         download != null && settings.downloadProgress -> Live.DOWNLOAD
         focus.running -> Live.FOCUS
-        m != null && m.playing && m.isVideo && settings.watchVideos -> Live.VIDEO
-        m != null && m.playing && !m.isVideo && settings.musicEnabled -> Live.MUSIC
+        videoPlaying && settings.watchVideos -> Live.VIDEO
+        musicPlaying -> Live.MUSIC
         else -> Live.NONE
     }
+    val ambience = Ambience(
+        mood = EyeMood(
+            sleepy = if (live == Live.MUSIC) sleepy * 0.4f else sleepy,
+            stress = stress,
+            sick = sick,
+            vibing = live == Live.MUSIC,
+        ),
+        costume = costume,
+        charging = charging && settings.chargingEffect,
+    )
 
     val visible = settings.enabled && when {
         locked -> settings.lockScreenEyes
@@ -198,7 +246,7 @@ fun DynamicIslandUI() {
         enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.4f) + fadeIn(),
         exit = scaleOut(targetScale = 0.4f) + fadeOut(),
     ) {
-        IslandSurface(settings, dims, mode, current, active.size, index, locked, reaction, tasks, media, focus, events, download, live)
+        IslandSurface(settings, dims, mode, current, active.size, index, locked, reaction, tasks, media, focus, events, download, live, ambience)
     }
 }
 
@@ -222,6 +270,7 @@ private fun IslandSurface(
     events: List<CalEvent>,
     download: DownloadInfo?,
     live: Live,
+    ambience: Ambience,
 ) {
     val context = LocalContext.current
     val colors = IslandColors(
@@ -244,7 +293,7 @@ private fun IslandSurface(
     LaunchedEffect(focus.running, media?.playing, mode) {
         while (focus.running || (media?.playing == true && mode == IslandMode.EXPANDED) || mode == IslandMode.EXPANDED) {
             now = System.currentTimeMillis()
-            delay(500L)
+            delay(if (mode == IslandMode.EXPANDED) 500L else 1_000L)
         }
         now = System.currentTimeMillis()
     }
@@ -297,17 +346,45 @@ private fun IslandSurface(
 
     val taps = remember { ArrayDeque<Long>() }
 
+    // Um relógio só para todos os efeitos de fundo; parado quando nenhum está visível
+    val costume = ambience.costume
+    val showNotes = live == Live.MUSIC && settings.musicNotes
+    val showMatrix = live == Live.DOWNLOAD && settings.matrixEffect
+    val showLightning = ambience.charging && !locked && !showMatrix
+    val showGhosts = costume == Costume.HALLOWEEN && !locked
+    val showConfetti = costume == Costume.CARNIVAL && !locked && !showMatrix
+    val clock = rememberClock(showNotes || showMatrix || showLightning || showGhosts || showConfetti)
+    val time = { clock.value }
+
+    // Halloween: os olhos se fecham quando o fantasma passa na frente deles
+    var islandWidthPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val eyesLeftPx = with(density) { eyesX.toPx() }
+    val eyesWidthPx = with(density) { eyesW.toPx() }
+    val ghostOverEyes by remember(showGhosts) {
+        derivedStateOf {
+            if (!showGhosts || islandWidthPx == 0) false
+            else {
+                val gx = ghostX(clock.value)
+                gx != null && (gx * islandWidthPx) in (eyesLeftPx - eyesWidthPx * 0.15f)..(eyesLeftPx + eyesWidthPx * 1.15f)
+            }
+        }
+    }
+    val mood = ambience.mood.copy(closed = ghostOverEyes)
+    val cornerSize = d.pill * 0.9f
+
     Box(
         Modifier.padding(
             start = IslandLayout.OVERFLOW_DP.dp,
             end = IslandLayout.OVERFLOW_DP.dp,
-            top = IslandLayout.OVERFLOW_DP.dp,
+            top = IslandLayout.OVERFLOW_TOP_DP.dp,
             bottom = IslandLayout.OVERFLOW_BOTTOM_DP.dp
         )
     ) {
         Box(
             modifier = Modifier
                 .border(1.dp, colors.accent.copy(alpha = borderAlpha), shape)
+                .onSizeChanged { islandWidthPx = it.width }
                 .clip(shape)
                 .background(colors.bg)
                 .pointerInput(locked) {
@@ -344,9 +421,23 @@ private fun IslandSurface(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            // Fundos animados
-            if (live == Live.MUSIC && settings.musicNotes) MusicNotesBackground(colors.accent, Modifier.matchParentSize())
-            if (live == Live.DOWNLOAD && settings.matrixEffect) MatrixBackground(MatrixGreen, 9.dp * d.scale, Modifier.matchParentSize())
+            // Fundos: imagem escolhida e efeitos animados
+            val bg = settings.islandBgPath
+            if (bg != null) IslandBackgroundImage(bg, settings.islandBgAlpha, Modifier.matchParentSize())
+            if (showLightning) LightningBackground(time, Modifier.matchParentSize())
+            if (showConfetti) ConfettiBackground(time, Modifier.matchParentSize())
+            if (showGhosts) GhostsBackground(time, Modifier.matchParentSize())
+            if (showNotes) MusicNotesBackground(colors.accent, time, Modifier.matchParentSize())
+            if (showMatrix) MatrixBackground(MatrixGreen, 9.dp * d.scale, time, Modifier.matchParentSize())
+
+            // Enfeite de canto (abóbora, máscara): na pílula fica no espaço da direita, nos cards no canto de cima
+            if (costume.corner && !locked) {
+                CornerDecoration(
+                    costume,
+                    if (mode == IslandMode.COLLAPSED) Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(cornerSize)
+                    else Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 10.dp).size(22.dp * d.scale)
+                )
+            }
 
             AnimatedContent(
                 targetState = mode,
@@ -358,7 +449,7 @@ private fun IslandSurface(
                 label = "island"
             ) { m ->
                 when (m) {
-                    IslandMode.COLLAPSED -> Collapsed(d, pillH, live, focus, media, download, now, colors, count, locked)
+                    IslandMode.COLLAPSED -> Collapsed(d, pillH, live, focus, media, download, now, colors, count, locked, if (costume.corner && !locked) cornerSize else 0.dp)
                     IslandMode.NOTIFICATION_PEEK -> Peek(d, current, events, now, colors)
                     IslandMode.EXPANDED -> Expanded(d, settings, current, count, index, tasks, media, focus, events, download, now, colors)
                 }
@@ -385,9 +476,11 @@ private fun IslandSurface(
             anim = anim,
             gaze = gaze,
             locked = locked,
-            musicPlaying = live == Live.MUSIC,
+            mood = mood,
             modifier = Modifier.offset(x = eyesX, y = eyesY),
         )
+        // Chapéu, orelhas ou barba da fantasia, por cima dos olhos
+        CostumeOverlay(costume, Modifier.offset(x = eyesX, y = eyesY).size(eyesW, eyesH))
     }
 }
 
@@ -407,6 +500,7 @@ private fun Collapsed(
     colors: IslandColors,
     count: Int,
     locked: Boolean,
+    cornerSlot: Dp,
 ) {
     Row(Modifier.height(h), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(h * 2f).fillMaxHeight()) {
@@ -437,9 +531,9 @@ private fun Collapsed(
                 )
             }
             Live.MUSIC -> Row(Modifier.padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Equalizer(colors.accent, playing = media?.playing == true)
+                Equalizer(colors.accent, playing = true)
                 Spacer(Modifier.width(6.dp))
-                val art = media?.art
+                val art = media?.takeIf { it.playing }?.art
                 if (art != null) {
                     Image(art, null, Modifier.size(h - 12.dp).clip(RoundedCornerShape(6.dp)))
                 } else {
@@ -448,6 +542,7 @@ private fun Collapsed(
             }
             Live.VIDEO, Live.NONE -> Unit
         }
+        if (cornerSlot > 0.dp) Spacer(Modifier.width(cornerSlot + 6.dp))
     }
 }
 

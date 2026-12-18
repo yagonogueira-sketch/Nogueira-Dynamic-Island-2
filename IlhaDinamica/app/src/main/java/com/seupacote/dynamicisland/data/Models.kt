@@ -45,6 +45,7 @@ enum class AnimKind {
     SLEEPY,      // sonolento (madrugada, bateria fraca)
     DIZZY,       // tonto (chacoalhou o celular)
     LOOK_AROUND, // olha para os lados (hora de se mexer)
+    SICK,        // enjoado (o celular se mexeu demais por um tempo)
 }
 
 data class AvatarEvent(val tick: Int = 0, val kind: AnimKind = AnimKind.MESSAGE)
@@ -75,7 +76,32 @@ enum class EyeStyle(val label: String, val rotates: Boolean) {
     GALAXY("Galáxia", true),
     CRYSTAL("Cristal", true),
     CUSTOM("Minha imagem", true),
+    /** Olhos com pálpebras e sobrancelhas que mudam de expressão sozinhos. */
+    EXPRESSIVE("Expressivo", false),
 }
+
+/** Fantasia/chapéu da ilha. */
+@Serializable
+enum class Costume(val label: String, val hat: Boolean, val corner: Boolean) {
+    NONE("Nenhuma", false, false),
+    PAJAMA("Gorro de pijama", true, false),
+    EASTER("Orelhas de coelho (Páscoa)", true, false),
+    CARNIVAL("Máscara de Carnaval", false, true),
+    SAO_JOAO("Chapéu de palha (São João)", true, false),
+    HALLOWEEN("Abóbora e fantasmas (Halloween)", false, true),
+    SANTA("Gorro e barba de Papai Noel", true, false),
+    GREEN_HAT("Gorro verde (Natal)", true, false),
+}
+
+/** Como escolher a fantasia: pela data (feriados) ou fixa. */
+@Serializable
+enum class CostumePick(val label: String) {
+    AUTO("Pela data"), OFF("Nenhuma"), EASTER("Páscoa"), CARNIVAL("Carnaval"),
+    SAO_JOAO("São João"), HALLOWEEN("Halloween"), CHRISTMAS("Natal"),
+}
+
+@Serializable
+enum class ChristmasStyle(val label: String) { SANTA("Papai Noel"), GREEN_HAT("Gorro verde") }
 
 @Serializable
 enum class EyeShape(val label: String) { ROUND("Redondo"), ALMOND("Amêndoa"), WIDE("Largo") }
@@ -164,7 +190,7 @@ data class IslandSettings(
 
     // Música e vídeo
     val musicEnabled: Boolean = true,
-    val musicAnyPlayer: Boolean = false,
+    val musicAnyPlayer: Boolean = true,
     val musicNotes: Boolean = true,
     val watchVideos: Boolean = true,
 
@@ -183,6 +209,8 @@ data class IslandSettings(
     // Reações ao que você está fazendo
     val ambientReactions: Boolean = true,
     val shakeReaction: Boolean = true,
+    /** Muito movimento por alguns segundos (carro, ônibus, chacoalhar) → olhos enjoados. */
+    val motionSickness: Boolean = true,
 
     // IA
     val aiProvider: AiProvider = AiProvider.GEMINI,
@@ -191,6 +219,27 @@ data class IslandSettings(
     val claudeKey: String = "",
     val claudeModel: String = "claude-sonnet-5-5",
     val assistantName: String = "Ilha",
+    // Fundo da ilha
+    /** Imagem escolhida para o fundo da ilha (cópia na pasta do app). */
+    val islandBgPath: String? = null,
+    val islandBgAlpha: Float = 0.55f,
+    /** Raios caindo no fundo enquanto carrega. */
+    val chargingEffect: Boolean = true,
+
+    // Horário
+    /** À noite os olhos ficam sonolentos; usar muito o celular de madrugada deixa estressado. */
+    val nightMood: Boolean = true,
+    val nightStartHour: Int = 21,
+    val nightEndHour: Int = 7,
+    /** Gorro de pijama à noite. */
+    val pajamaHat: Boolean = true,
+
+    // Fantasias de feriado
+    val costumePick: CostumePick = CostumePick.AUTO,
+    val christmasStyle: ChristmasStyle = ChristmasStyle.SANTA,
+
+    /** Versão das configurações salvas (para migrar padrões antigos). */
+    val settingsVersion: Int = 0,
     /** A IA responde em voz alta. */
     val voiceReplies: Boolean = true,
 )

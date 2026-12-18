@@ -7,6 +7,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.media.AudioManager
+import android.os.PowerManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.seupacote.dynamicisland.data.CalEvent
@@ -17,7 +19,10 @@ import com.seupacote.dynamicisland.data.FocusTimer
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandNotification
 import com.seupacote.dynamicisland.data.IslandStateManager
+import com.seupacote.dynamicisland.data.Holidays
+import com.seupacote.dynamicisland.data.MoodState
 import com.seupacote.dynamicisland.data.MotionState
+import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.NotifKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +63,9 @@ class IslandWatchers(private val context: Context) : SensorEventListener {
             while (isActive) {
                 val now = System.currentTimeMillis()
                 checkFocus()
-                if (tick % 20 == 0) checkCalendar(now)
+                if (tick % 30 == 0) checkCalendar(now)
+                if (tick % 15 == 3) checkMood(now)
+                if (tick % 5 == 1) MoodState.setAudio(runCatching { audio.isMusicActive }.getOrDefault(false))
                 if (tick % 30 == 5) checkWellbeing(now)
                 if (tick % 60 == 10) {
                     Graph.tasks.resetDailyIfNeeded()
@@ -68,6 +75,33 @@ class IslandWatchers(private val context: Context) : SensorEventListener {
                 delay(1_000L)
             }
         }
+    }
+
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private var stressWarned = false
+
+    /**
+     * Horário: das 21h às 6h59 os olhos vão ficando sonolentos.
+     * Se ficar muito tempo no celular sem bloquear (ou trocando de app sem parar), ficam estressados.
+     */
+    private fun checkMood(now: Long) {
+        val s = Graph.settings.state.value
+        MoodState.setSleepy(Holidays.sleepiness(s))
+        if (!s.nightMood || !Holidays.isNight(s) || !power.isInteractive) {
+            MoodState.setStress(0f)
+            stressWarned = false
+            return
+        }
+        val minutes = (now - MoodState.sessionStart) / 60_000f
+        val byTime = ((minutes - 15f) / 30f).coerceIn(0f, 1f)
+        val bySwitches = (MoodState.switchesLast10Min(now) / 30f).coerceIn(0f, 1f)
+        val stress = (byTime * 0.75f + bySwitches * 0.5f).coerceIn(0f, 1f)
+        MoodState.setStress(stress)
+        if (stress > 0.6f && !stressWarned) {
+            stressWarned = true
+            IslandStateManager.react(AnimKind.ANGRY)
+        } else if (stress < 0.2f) stressWarned = false
     }
 
     fun stop() {

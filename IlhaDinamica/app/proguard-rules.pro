@@ -16,3 +16,9 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Mantém os nomes (facilita ler erros) e as classes do app usadas por reflexão/serialização
+-dontobfuscate
+-keep class com.seupacote.dynamicisland.data.** { *; }
+-keep class com.seupacote.dynamicisland.ai.** { *; }
+-keep class com.seupacote.dynamicisland.*Activity { *; }

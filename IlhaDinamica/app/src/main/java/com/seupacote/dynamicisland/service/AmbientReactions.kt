@@ -9,6 +9,11 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.content.pm.ApplicationInfo
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import androidx.compose.ui.geometry.Offset
 import androidx.core.content.ContextCompat
@@ -20,6 +25,7 @@ import com.seupacote.dynamicisland.data.IslandNotification
 import com.seupacote.dynamicisland.data.NotifKind
 import com.seupacote.dynamicisland.data.Graph
 import com.seupacote.dynamicisland.data.IslandStateManager
+import com.seupacote.dynamicisland.data.MoodState
 import com.seupacote.dynamicisland.data.MotionState
 import java.util.Calendar
 import kotlin.math.abs
@@ -41,6 +47,20 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
     private var lastShakeAt = 0L
     private var shakeCount = 0
     private val gravity = FloatArray(3)
+    private var nausea = 0f
+    private var lastSickAt = 0L
+
+    // Qualquer app tocando áudio de mídia (WhatsApp, YouTube, Spotify, player do celular...)
+    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+            // O estado "tocando" só se confirma alguns instantes depois
+            mainHandler.removeCallbacks(checkAudio)
+            mainHandler.postDelayed(checkAudio, 400L)
+        }
+    }
+    private val checkAudio = Runnable { MoodState.setAudio(runCatching { audio.isMusicActive }.getOrDefault(false)) }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -48,12 +68,23 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
                 Intent.ACTION_USER_PRESENT -> {
                     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
                     if (hour in 0..4) IslandStateManager.ambientLater(AnimKind.SLEEPY, delayMs = 2_500L, cooldownMs = 10 * 60_000L)
+                    MoodState.sessionStart = System.currentTimeMillis()
                     updateSensor(true)
                 }
-                Intent.ACTION_POWER_CONNECTED -> IslandStateManager.ambient(AnimKind.SURPRISED, cooldownMs = 20_000L)
+                Intent.ACTION_POWER_CONNECTED -> {
+                    MoodState.setCharging(true)
+                    IslandStateManager.ambient(AnimKind.SURPRISED, cooldownMs = 20_000L)
+                }
+                Intent.ACTION_POWER_DISCONNECTED -> MoodState.setCharging(false)
                 Intent.ACTION_BATTERY_LOW -> IslandStateManager.ambient(AnimKind.SLEEPY, cooldownMs = 0L)
                 Intent.ACTION_SCREEN_ON -> updateSensor(true)
-                Intent.ACTION_SCREEN_OFF -> updateSensor(false)
+                Intent.ACTION_SCREEN_OFF -> {
+                    updateSensor(false)
+                    // Bloqueou: o estresse da madrugada passa e o enjoo também
+                    MoodState.setStress(0f)
+                    nausea = 0f
+                    MoodState.setSick(0f)
+                }
             }
         }
     }
@@ -62,6 +93,7 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(Intent.ACTION_BATTERY_LOW)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -69,17 +101,24 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         updateSensor(pm.isInteractive)
+        // Já está carregando?
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        MoodState.setCharging(bm.isCharging)
+        runCatching { audio.registerAudioPlaybackCallback(playbackCallback, mainHandler) }
+        checkAudio.run()
     }
 
     fun stop() {
         runCatching { context.unregisterReceiver(receiver) }
+        runCatching { audio.unregisterAudioPlaybackCallback(playbackCallback) }
+        mainHandler.removeCallbacks(checkAudio)
         updateSensor(false)
     }
 
     /** O acelerômetro só fica ligado com a tela acesa, para economizar bateria. */
     private fun updateSensor(screenOn: Boolean) {
         val s = Graph.settings.state.value
-        val want = screenOn && accel != null && (s.eyes.followMotion || s.shakeReaction || s.wellbeingEnabled)
+        val want = screenOn && accel != null && (s.eyes.followMotion || s.shakeReaction || s.motionSickness || s.wellbeingEnabled)
         if (want && !sensorOn) {
             sensors.registerListener(this, accel, SensorManager.SENSOR_DELAY_UI)
             sensorOn = true
@@ -111,8 +150,21 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
         val g = sqrt(x * x + y * y + z * z)
         if (abs(g - SensorManager.GRAVITY_EARTH) > 1.3f) MotionState.moved()
 
+        // Muito movimento por alguns segundos → enjoado (sobe rápido, passa devagar)
+        val settings = Graph.settings.state.value
+        if (settings.motionSickness) {
+            val jolt = abs(g - SensorManager.GRAVITY_EARTH)
+            nausea = (nausea + if (jolt > 6f) 0.02f else -0.004f).coerceIn(0f, 1f)
+            MoodState.setSick(if (nausea > 0.35f) (nausea - 0.35f) / 0.65f else 0f)
+            val now = System.currentTimeMillis()
+            if (nausea > 0.75f && now - lastSickAt > 12_000L) {
+                lastSickAt = now
+                IslandStateManager.react(AnimKind.SICK)
+            }
+        }
+
         // Chacoalhar → tonto
-        if (!Graph.settings.state.value.shakeReaction) return
+        if (!settings.shakeReaction) return
         if (g / SensorManager.GRAVITY_EARTH < 2.6f) return
         val now = System.currentTimeMillis()
         shakeCount = if (now - lastShakeAt < 800L) shakeCount + 1 else 1
@@ -148,6 +200,7 @@ class AmbientReactions(private val context: Context) : SensorEventListener {
                 packageName.contains("inputmethod") || packageName.contains("keyboard")
             ) return
             lastPackage = packageName
+            MoodState.appSwitched()
             val pm = context.packageManager
             val info = runCatching { pm.getApplicationInfo(packageName, 0) }.getOrNull()
             val label = info?.let { pm.getApplicationLabel(it).toString() } ?: packageName

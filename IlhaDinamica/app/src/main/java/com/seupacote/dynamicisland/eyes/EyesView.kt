@@ -3,20 +3,17 @@ package com.seupacote.dynamicisland.eyes
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateOffsetAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,9 +42,13 @@ import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.EyeSettings
 import com.seupacote.dynamicisland.data.EyeShape
 import com.seupacote.dynamicisland.data.EyeStyle
+import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.random.Random
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -94,6 +95,7 @@ fun durationFor(kind: AnimKind) = when (kind) {
     AnimKind.SLEEPY -> 2600
     AnimKind.DIZZY -> 1800
     AnimKind.LOOK_AROUND -> 2600
+    AnimKind.SICK -> 3400
 }
 
 /**
@@ -129,7 +131,53 @@ private data class EyeFrame(
     val dizzy: Float = 0f,
     val look: Offset = Offset.Zero,
     val bounce: Float = 0f,     // deslocamento vertical (fração do raio)
+    val sick: Float = 0f,       // enjoado: cor esverdeada
+    val lid: Float = 0f,        // pálpebra de cima descendo (estilo Expressivo)
+    val brow: Float = 0f,       // sobrancelha: -1 preocupada .. +1 brava
+    val browUp: Float = 0f,     // sobrancelha levantada
 )
+
+/** Humor contínuo dos olhos (não é uma animação: dura enquanto a situação durar). */
+@Immutable
+data class EyeMood(
+    val sleepy: Float = 0f,     // à noite
+    val stress: Float = 0f,     // muito tempo no celular de madrugada
+    val sick: Float = 0f,       // celular se mexendo demais
+    val vibing: Boolean = false, // curtindo a música
+    val closed: Boolean = false, // fecha os olhos (ex.: fantasma passando no Halloween)
+)
+
+private val SickGreen = Color(0xFF9CCC65)
+
+// ------------------------------------------------------------------
+// Relógio leve: só roda quando precisa, no máximo 30 quadros por segundo,
+// e para sozinho com a tela apagada (segue o vsync da tela).
+// ------------------------------------------------------------------
+
+suspend fun frameLoop(fps: Int = 30, onFrame: (dtSec: Float) -> Unit) {
+    val minNs = 1_000_000_000L / fps
+    var last = 0L
+    while (true) {
+        withFrameNanos { t ->
+            if (last == 0L) last = t
+            else if (t - last >= minNs) {
+                onFrame(((t - last) / 1_000_000_000f).coerceAtMost(0.1f))
+                last = t
+            }
+        }
+    }
+}
+
+/** Segundos desde que o efeito começou; parado quando [active] é falso. */
+@Composable
+fun rememberClock(active: Boolean, fps: Int = 30): State<Float> {
+    val time = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(active, fps) {
+        if (!active) return@LaunchedEffect
+        frameLoop(fps) { dt -> time.floatValue += dt }
+    }
+    return time
+}
 
 // ------------------------------------------------------------------
 // Componente
@@ -137,8 +185,9 @@ private data class EyeFrame(
 
 /**
  * Os dois olhos da ilha.
- * - piscam sozinhos, seguem a inclinação do celular ([gaze]) e balançam com a música
+ * - piscam sozinhos, seguem a inclinação do celular ([gaze]) e curtem a música
  * - estilos giratórios giram devagar e aceleram quando chega mensagem
+ * - [mood]: sono, estresse, enjoo, música
  * - [locked] = tela bloqueada: olham sempre para frente
  */
 @Composable
@@ -153,48 +202,50 @@ fun EyesView(
     gaze: Offset = Offset.Zero,
     locked: Boolean = false,
     musicPlaying: Boolean = false,
+    mood: EyeMood = EyeMood(),
 ) {
     val own = rememberEyeAnim(if (anim == null) reactionTick else 0, kind)
     val a = anim ?: own
+    val vibing = (mood.vibing || musicPlaying) && !locked
+    val expressive = eyes.style == EyeStyle.EXPRESSIVE
 
-    // Giro contínuo da íris (só nos estilos que giram)
+    // Um único relógio para giro, música, enjoo, sono e expressões.
+    // Parado quando nada precisa se mexer (economiza bateria).
+    val needClock = eyes.style.rotates || expressive ||
+        (!locked && (vibing || mood.sick > 0.01f || mood.stress > 0.05f || mood.sleepy > 0.3f))
+    var time by remember { mutableFloatStateOf(0f) }
     var angle by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(eyes.style.rotates, eyes.spinRpm) {
-        if (!eyes.style.rotates) return@LaunchedEffect
-        var last = 0L
-        while (true) {
-            withFrameNanos { t ->
-                if (last != 0L) {
-                    val dt = ((t - last) / 1_000_000_000f).coerceAtMost(0.1f)
-                    val p = a.progress.value
-                    val boost = if (a.kind == AnimKind.MESSAGE || a.kind == AnimKind.GROUP || a.kind == AnimKind.ALERT) {
-                        14f * window(p, 0f, 0.08f, 0.45f, 1f)
-                    } else 0f
-                    val base = eyes.spinRpm.coerceAtLeast(1) * 6f // graus por segundo
-                    angle = (angle + base * (1f + boost) * dt) % 360f
-                }
-                last = t
+    LaunchedEffect(needClock, eyes.style.rotates, eyes.spinRpm) {
+        if (!needClock) return@LaunchedEffect
+        frameLoop(30) { dt ->
+            time += dt
+            if (eyes.style.rotates) {
+                val p = a.progress.value
+                val boost = if (a.kind == AnimKind.MESSAGE || a.kind == AnimKind.GROUP || a.kind == AnimKind.ALERT) {
+                    14f * window(p, 0f, 0.08f, 0.45f, 1f)
+                } else 0f
+                val base = eyes.spinRpm.coerceAtLeast(1) * 6f // graus por segundo
+                angle = (angle + base * (1f + boost) * dt) % 360f
             }
         }
     }
 
-    val idle = rememberInfiniteTransition(label = "idle")
-    val blink by idle.animateFloat(
-        initialValue = 1f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            keyframes {
-                durationMillis = 4600
-                1f at 4150
-                0.05f at 4250
-                1f at 4380
+    // Piscar: uma corrotina que dorme entre as piscadas (nada roda no meio tempo)
+    val blink = remember { Animatable(1f) }
+    LaunchedEffect(eyes.blink) {
+        if (!eyes.blink) { blink.snapTo(1f); return@LaunchedEffect }
+        while (true) {
+            delay(Random.nextLong(2_800L, 5_600L))
+            blink.animateTo(0.05f, tween(90))
+            blink.animateTo(1f, tween(140))
+            if (Random.nextInt(5) == 0) { // às vezes pisca duas vezes
+                delay(120L)
+                blink.animateTo(0.05f, tween(80))
+                blink.animateTo(1f, tween(120))
             }
-        ),
-        label = "blink"
-    )
-    val beat by idle.animateFloat(
-        initialValue = -1f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(260), RepeatMode.Reverse), label = "beat"
-    )
+        }
+    }
+
     val smoothGaze by animateOffsetAsState(
         targetValue = if (locked || !eyes.followMotion) Offset.Zero else gaze,
         animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
@@ -203,23 +254,98 @@ fun EyesView(
 
     val customBitmap: ImageBitmap? = remember(eyes.customIrisPath, eyes.style) {
         if (eyes.style == EyeStyle.CUSTOM && eyes.customIrisPath != null) {
-            runCatching { BitmapFactory.decodeFile(eyes.customIrisPath)?.asImageBitmap() }.getOrNull()
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                BitmapFactory.decodeFile(eyes.customIrisPath, opts)?.asImageBitmap()
+            }.getOrNull()
         } else null
     }
 
     Canvas(modifier.size(width, height)) {
         val p = a.progress.value
         val k = a.kind
-        val base = EyeFrame(
-            open = if (eyes.blink) blink else 1f,
-            look = smoothGaze,
-            bounce = if (musicPlaying && !locked) beat * 0.06f else 0f,
-        )
-        val left = frameFor(k, p, base, isRight = false)
-        val right = frameFor(k, p, base, isRight = true)
+        val t = time
+        var base = EyeFrame(open = blink.value, look = smoothGaze)
+        base = applyMood(base, mood.copy(vibing = vibing), t, locked, expressive)
+        val left = frameFor(k, p, idle(base, t, expressive, isRight = false), isRight = false)
+        val right = frameFor(k, p, idle(base, t, expressive, isRight = true), isRight = true)
         val r = min(size.height * 0.42f, size.width * 0.2f)
         drawEye(Offset(size.width * 0.28f, size.height / 2f), r, eyes, angle, left, isRight = false, customBitmap)
         drawEye(Offset(size.width * 0.72f, size.height / 2f), r, eyes, angle, right, isRight = true, customBitmap)
+    }
+}
+
+/** Aplica o humor (sono, estresse, enjoo, música) à expressão de base. */
+private fun applyMood(b: EyeFrame, m: EyeMood, t: Float, locked: Boolean, expressive: Boolean): EyeFrame {
+    var f = b
+    if (m.closed) return f.copy(open = 0f)
+
+    // Sono: pálpebras pesadas e, às vezes, "cochila" e acorda
+    val calm = 1f - m.stress
+    val sl = m.sleepy * calm
+    if (sl > 0.01f) {
+        val nod = if (sl > 0.4f) window((t % 7f) / 7f, 0.55f, 0.72f, 0.84f, 0.9f) * 0.5f * sl else 0f
+        f = if (expressive) {
+            f.copy(lid = max(f.lid, 0.65f * sl + nod), look = f.look + Offset(0f, 0.25f * sl))
+        } else {
+            f.copy(open = min(f.open, 1f - 0.55f * sl - nod), look = f.look + Offset(0f, 0.25f * sl))
+        }
+    }
+    if (locked) return f
+
+    // Estresse: bravo, pupila menor e uma tremidinha de vez em quando
+    if (m.stress > 0.01f) {
+        val twitch = if ((t % 3.2f) < 0.35f) sin(t * 55f) * 0.04f * m.stress else 0f
+        f = f.copy(
+            angry = max(f.angry, 0.75f * m.stress),
+            brow = max(f.brow, m.stress),
+            pupil = f.pupil * (1f - 0.25f * m.stress),
+            bounce = f.bounce + twitch,
+        )
+    }
+
+    // Enjoo: esverdeado, olhos balançando e meio fechados
+    if (m.sick > 0.01f) {
+        f = f.copy(
+            sick = max(f.sick, m.sick),
+            look = f.look + Offset(sin(t * 2.3f) * 0.6f * m.sick, cos(t * 1.7f) * 0.35f * m.sick),
+            open = min(f.open, 1f - 0.3f * m.sick),
+            lid = max(f.lid, 0.35f * m.sick),
+            brow = min(f.brow, -0.6f * m.sick),
+        )
+    }
+
+    // Curtindo a música: balança no ritmo e, de vez em quando, fecha os olhos sorrindo (^ ^)
+    if (m.vibing) {
+        val phase = t * (118f / 60f) * 2f * PI_F
+        val bliss = window((t % 8f) / 8f, 0.70f, 0.75f, 0.9f, 0.95f)
+        f = f.copy(
+            bounce = f.bounce + abs(sin(phase / 2f)) * -0.12f + 0.06f,
+            look = f.look + Offset(sin(phase / 4f) * 0.35f, 0f),
+            happy = max(f.happy, bliss),
+            browUp = max(f.browUp, 0.4f),
+        )
+    }
+    return f
+}
+
+/** Estilo Expressivo: troca de expressão sozinho a cada poucos segundos. */
+private fun idle(b: EyeFrame, t: Float, expressive: Boolean, isRight: Boolean): EyeFrame {
+    if (!expressive) return b
+    val slot = (t / 6f).toInt()
+    val p = (t % 6f) / 6f
+    val w = window(p, 0.1f, 0.2f, 0.8f, 0.92f)
+    return when ((slot * 7 + 3) % 6) {
+        // Travesso: pálpebras baixas olhando de lado
+        0 -> b.copy(lid = max(b.lid, 0.45f * w), look = b.look + Offset(0.7f * w, 0f), brow = b.brow + 0.4f * w)
+        // Desconfiado: um olho apertado e a sobrancelha do outro levantada
+        1 -> if (isRight) b.copy(browUp = b.browUp + 0.8f * w) else b.copy(lid = max(b.lid, 0.55f * w), brow = b.brow + 0.5f * w)
+        // Convencido: pálpebras pela metade e sobrancelhas para cima
+        2 -> b.copy(lid = max(b.lid, 0.4f * w), browUp = b.browUp + 0.5f * w)
+        // Curioso: olhos grandes olhando para cima
+        3 -> b.copy(scale = 1f + 0.08f * w, browUp = b.browUp + 0.6f * w, look = b.look + Offset(0f, -0.5f * w))
+        // Neutro
+        else -> b
     }
 }
 
@@ -231,6 +357,7 @@ private fun frameFor(k: AnimKind, p: Float, b: EyeFrame, isRight: Boolean): EyeF
             pupil = 1f + 0.35f * window(p, 0f, 0.1f, 0.4f, 0.7f),
             look = b.look + Offset(0.7f * window(p, 0.05f, 0.15f, 0.5f, 0.7f), 0f),
             scale = 1f + 0.08f * window(p, 0f, 0.08f, 0.3f, 0.5f),
+            browUp = b.browUp + 0.6f * window(p, 0f, 0.1f, 0.4f, 0.7f),
         )
         AnimKind.GROUP -> b.copy(
             pupil = 1f + 0.35f * window(p, 0f, 0.1f, 0.5f, 0.8f),
@@ -240,23 +367,38 @@ private fun frameFor(k: AnimKind, p: Float, b: EyeFrame, isRight: Boolean): EyeF
             scale = 1f + 0.15f * window(p, 0f, 0.08f, 0.7f, 1f),
             look = b.look + Offset(0.8f * window(p, 0.1f, 0.2f, 0.75f, 0.95f), 0f),
             open = min(b.open, doubleBlink(p, 0.78f, 0.98f)),
+            browUp = b.browUp + 0.8f * window(p, 0f, 0.1f, 0.7f, 1f),
         )
         AnimKind.TAP -> b.copy(open = min(b.open, doubleBlink(p, 0f, 1f)))
         AnimKind.SURPRISED -> {
             val w = window(p, 0f, 0.1f, 0.8f, 1f)
-            b.copy(scale = 1f + 0.25f * w, pupil = 1f - 0.4f * w, open = 1f)
+            b.copy(scale = 1f + 0.25f * w, pupil = 1f - 0.4f * w, open = 1f, lid = b.lid * (1f - w), browUp = b.browUp + w)
         }
         AnimKind.ANGRY -> {
             val w = window(p, 0f, 0.1f, 0.85f, 1f)
-            b.copy(angry = w, pupil = 1f - 0.25f * w, bounce = sin(p * PI_F * 14f) * 0.05f * w)
+            b.copy(angry = max(b.angry, w), brow = max(b.brow, w), pupil = 1f - 0.25f * w, bounce = b.bounce + sin(p * PI_F * 14f) * 0.05f * w)
         }
-        AnimKind.HAPPY -> b.copy(happy = window(p, 0f, 0.15f, 0.8f, 1f))
-        AnimKind.WINK_RIGHT -> if (isRight) b.copy(happy = window(p, 0f, 0.2f, 0.65f, 0.95f)) else b
-        AnimKind.SLEEPY -> b.copy(open = min(b.open, 1f - 0.65f * window(p, 0f, 0.2f, 0.8f, 1f)))
+        AnimKind.HAPPY -> b.copy(happy = max(b.happy, window(p, 0f, 0.15f, 0.8f, 1f)), browUp = b.browUp + 0.4f)
+        AnimKind.WINK_RIGHT -> if (isRight) b.copy(happy = window(p, 0f, 0.2f, 0.65f, 0.95f)) else b.copy(browUp = b.browUp + 0.5f * window(p, 0f, 0.2f, 0.65f, 0.95f))
+        AnimKind.SLEEPY -> {
+            val w = window(p, 0f, 0.2f, 0.8f, 1f)
+            b.copy(open = min(b.open, 1f - 0.65f * w), lid = max(b.lid, 0.7f * w))
+        }
         AnimKind.DIZZY -> b.copy(dizzy = window(p, 0f, 0.1f, 0.85f, 1f))
         AnimKind.LOOK_AROUND -> {
             val w = window(p, 0f, 0.1f, 0.85f, 1f)
             b.copy(look = b.look + Offset(sin(p * PI_F * 4f) * 0.9f * w, -0.2f * w))
+        }
+        AnimKind.SICK -> {
+            val w = window(p, 0f, 0.1f, 0.85f, 1f)
+            b.copy(
+                sick = max(b.sick, w),
+                dizzy = 0.6f * window(p, 0.05f, 0.15f, 0.45f, 0.6f),
+                look = b.look + Offset(sin(p * PI_F * 5f) * 0.7f * w, 0.3f * w),
+                open = min(b.open, 1f - 0.35f * w),
+                lid = max(b.lid, 0.4f * w),
+                brow = min(b.brow, -0.8f * w),
+            )
         }
     }
 }
@@ -284,10 +426,14 @@ private fun DrawScope.drawEye(
         drawRobotEye(c0, r, s, f, isRight)
         return
     }
+    if (s.style == EyeStyle.EXPRESSIVE) {
+        drawExpressiveEye(c0, r, s, f, isRight)
+        return
+    }
     val half = eyeSize(s.shape, r * f.scale)
     val c = Offset(c0.x, c0.y + f.bounce * r)
     val irisBase = Color(s.irisColor)
-    val iris = lerp(irisBase, Color(0xFFFF1744), 0.6f * f.angry)
+    val iris = lerp(lerp(irisBase, SickGreen, 0.7f * f.sick), Color(0xFFFF1744), 0.6f * f.angry)
     val accent = Color(s.accentColor)
     val sclera = if (s.darkSclera) Color(0xFF0C0F16) else Color.White
     val strokeW = r * 0.2f
@@ -383,7 +529,7 @@ private fun DrawScope.drawIris(
 ) {
     val pupilR = ri * 0.36f * f.pupil
     when (s.style) {
-        EyeStyle.ROBOT -> Unit // desenhado em drawRobotEye
+        EyeStyle.ROBOT, EyeStyle.EXPRESSIVE -> Unit // desenhados à parte
         EyeStyle.CLASSIC -> {
             drawCircle(
                 Brush.radialGradient(listOf(lerp(iris, Color.White, 0.35f), iris, lerp(iris, Color.Black, 0.35f)), center = c, radius = ri),
@@ -523,8 +669,8 @@ private fun DrawScope.drawIris(
 // ------------------------------------------------------------------
 
 private fun DrawScope.drawRobotEye(c0: Offset, r: Float, s: EyeSettings, f: EyeFrame, isRight: Boolean) {
-    val glowColor = lerp(Color(s.irisColor), Color(0xFFFF1744), 0.7f * f.angry)
-    val core = lerp(Color(s.accentColor), Color(0xFFFFCDD2), 0.6f * f.angry)
+    val glowColor = lerp(lerp(Color(s.irisColor), SickGreen, 0.75f * f.sick), Color(0xFFFF1744), 0.7f * f.angry)
+    val core = lerp(lerp(Color(s.accentColor), Color(0xFFE6EE9C), 0.6f * f.sick), Color(0xFFFFCDD2), 0.6f * f.angry)
     val w = r * 1.0f * f.scale
     val h = r * 1.75f * f.scale
     // O olho inteiro anda para onde olha
@@ -599,5 +745,93 @@ private fun DrawScope.drawRobotEye(c0: Offset, r: Float, s: EyeSettings, f: EyeF
             }
             drawPath(path, Color(0xFF0B3D2E), alpha = f.dizzy, style = Stroke(width = w * 0.1f, cap = StrokeCap.Round))
         }
+    }
+}
+
+// ------------------------------------------------------------------
+// Estilo Expressivo: olhos de desenho com pálpebras e sobrancelhas
+// ------------------------------------------------------------------
+
+private fun DrawScope.drawExpressiveEye(c0: Offset, r: Float, s: EyeSettings, f: EyeFrame, isRight: Boolean) {
+    val iris = lerp(lerp(Color(s.irisColor), SickGreen, 0.7f * f.sick), Color(0xFFFF1744), 0.5f * f.angry)
+    val ink = lerp(iris, Color.White, 0.55f)
+    val sclera = if (s.darkSclera) Color(0xFF14161E) else Color(0xFFF7F7F2)
+    val hw = r * 1.05f * f.scale
+    val hh = r * 0.62f * f.scale
+    val c = Offset(c0.x, c0.y + r * 0.12f + f.bounce * r)
+    val side = if (isRight) 1f else -1f          // +1 = lado de fora à direita
+    val stroke = r * 0.16f
+
+    // Sobrancelha: brava (canto de dentro desce), preocupada (canto de dentro sobe), levantada
+    val browY = c.y - hh - r * 0.32f - f.browUp.coerceIn(0f, 1.2f) * r * 0.22f
+    val innerX = c.x - side * hw * 0.85f
+    val outerX = c.x + side * hw * 0.85f
+    val brow = f.brow.coerceIn(-1f, 1f)
+    val innerY = browY + brow * r * 0.3f
+    val outerY = browY - brow * r * 0.1f
+    drawLine(ink, Offset(innerX, innerY), Offset(outerX, outerY), strokeWidth = stroke, cap = StrokeCap.Round)
+
+    // Fechado sorrindo (^)
+    if (f.happy > 0.02f) {
+        drawArc(
+            ink, startAngle = 200f, sweepAngle = 140f, useCenter = false,
+            topLeft = Offset(c.x - hw * 0.85f, c.y - hh * 0.5f), size = Size(hw * 1.7f, hh * 1.5f),
+            alpha = f.happy, style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        if (f.happy > 0.6f) return
+    }
+    val open = (f.open * (1f - f.happy)).coerceIn(0f, 1f)
+    if (open < 0.12f) {
+        drawLine(ink, Offset(c.x - hw * 0.85f, c.y), Offset(c.x + hw * 0.85f, c.y), strokeWidth = stroke * 0.8f, cap = StrokeCap.Round)
+        return
+    }
+
+    val top = c.y - hh * open
+    val bottom = c.y + hh * open
+    val eye = Path().apply { addOval(Rect(c.x - hw, top, c.x + hw, bottom)) }
+    // Pálpebra de cima: desce reta (sono, desconfiança) e inclina quando bravo
+    val lid = f.lid.coerceIn(0f, 0.9f)
+    val lidInner = top + (bottom - top) * (lid + 0.35f * f.angry.coerceIn(0f, 1f))
+    val lidOuter = top + (bottom - top) * lid
+    val visible = Path().apply {
+        moveTo(c.x - side * hw * 1.2f, lidInner)
+        lineTo(c.x + side * hw * 1.2f, lidOuter)
+        lineTo(c.x + side * hw * 1.2f, bottom + hh)
+        lineTo(c.x - side * hw * 1.2f, bottom + hh)
+        close()
+    }
+    clipPath(eye) {
+        clipPath(visible) {
+            drawRect(sclera, topLeft = Offset(c.x - hw, top), size = Size(hw * 2f, bottom - top))
+            val ic = Offset(
+                c.x + f.look.x.coerceIn(-1f, 1f) * hw * 0.45f,
+                c.y + f.look.y.coerceIn(-1f, 1f) * hh * 0.35f
+            )
+            val ri = hh * 0.95f
+            drawCircle(
+                Brush.radialGradient(listOf(lerp(iris, Color.White, 0.3f), iris, lerp(iris, Color.Black, 0.45f)), center = ic, radius = ri),
+                radius = ri, center = ic
+            )
+            drawCircle(Color.Black, radius = ri * 0.45f * f.pupil, center = ic)
+            drawCircle(Color.White, radius = ri * 0.18f, center = ic + Offset(-ri * 0.3f, -ri * 0.32f), alpha = 0.9f)
+            if (f.dizzy > 0.02f) {
+                val path = Path()
+                for (i in 0..30) {
+                    val tt = i / 30f
+                    val rr = ri * 0.9f * tt
+                    val th = tt * 4f * PI_F + f.dizzy * 6f
+                    if (i == 0) path.moveTo(ic.x, ic.y) else path.lineTo(ic.x + cos(th) * rr, ic.y + sin(th) * rr)
+                }
+                drawPath(path, Color.White, alpha = f.dizzy, style = Stroke(width = ri * 0.14f, cap = StrokeCap.Round))
+            }
+        }
+    }
+    // Contorno do olho e linha da pálpebra
+    drawOval(ink, topLeft = Offset(c.x - hw, top), size = Size(hw * 2f, bottom - top), style = Stroke(width = stroke * 0.55f))
+    if (lid > 0.04f || f.angry > 0.04f) {
+        drawLine(
+            ink, Offset(c.x - side * hw * 0.98f, lidInner), Offset(c.x + side * hw * 0.98f, lidOuter),
+            strokeWidth = stroke * 0.9f, cap = StrokeCap.Round
+        )
     }
 }

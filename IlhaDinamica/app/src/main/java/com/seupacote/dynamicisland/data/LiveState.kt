@@ -226,3 +226,59 @@ object AppState {
         while (recent.size > 8) recent.removeLast()
     }
 }
+
+// ------------------------------------------------------------------
+// Humor dos olhos: sono, estresse, enjoo, música e carregador
+// ------------------------------------------------------------------
+
+object MoodState {
+    /** 0..1: sono pela hora (à noite vai aumentando). */
+    private val _sleepy = MutableStateFlow(0f)
+    val sleepy: StateFlow<Float> = _sleepy.asStateFlow()
+
+    /** 0..1: estresse por usar muito o celular de madrugada sem bloquear. */
+    private val _stress = MutableStateFlow(0f)
+    val stress: StateFlow<Float> = _stress.asStateFlow()
+
+    /** 0..1: enjoo por muito movimento seguido. */
+    private val _sick = MutableStateFlow(0f)
+    val sick: StateFlow<Float> = _sick.asStateFlow()
+
+    /** Algum app está tocando áudio de mídia (WhatsApp, YouTube, Spotify, player do celular...). */
+    private val _audio = MutableStateFlow(false)
+    val audio: StateFlow<Boolean> = _audio.asStateFlow()
+
+    private val _charging = MutableStateFlow(false)
+    val charging: StateFlow<Boolean> = _charging.asStateFlow()
+
+    /** Quando a tela foi desbloqueada pela última vez (sessão de uso atual). */
+    @Volatile
+    var sessionStart: Long = System.currentTimeMillis()
+
+    /** Trocas de app recentes (para medir "mexendo muito no celular"). */
+    private val switches = ArrayDeque<Long>()
+
+    // Só emite quando muda o suficiente, para não redesenhar à toa
+    private fun set(flow: MutableStateFlow<Float>, v: Float) {
+        val c = v.coerceIn(0f, 1f)
+        if (kotlin.math.abs(flow.value - c) >= 0.04f || (c == 0f && flow.value != 0f) || (c == 1f && flow.value != 1f)) flow.value = c
+    }
+
+    fun setSleepy(v: Float) = set(_sleepy, v)
+    fun setStress(v: Float) = set(_stress, v)
+    fun setSick(v: Float) = set(_sick, v)
+    fun setAudio(on: Boolean) { if (_audio.value != on) _audio.value = on }
+    fun setCharging(on: Boolean) { if (_charging.value != on) _charging.value = on }
+
+    @Synchronized
+    fun appSwitched(now: Long = System.currentTimeMillis()) {
+        switches.addLast(now)
+        while (switches.isNotEmpty() && now - switches.first() > 10 * 60_000L) switches.removeFirst()
+    }
+
+    @Synchronized
+    fun switchesLast10Min(now: Long = System.currentTimeMillis()): Int {
+        while (switches.isNotEmpty() && now - switches.first() > 10 * 60_000L) switches.removeFirst()
+        return switches.size
+    }
+}

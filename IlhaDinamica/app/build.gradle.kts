@@ -13,8 +13,8 @@ android {
         applicationId = "com.seupacote.dynamicisland"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "2.1.0"
+        versionCode = 9
+        versionName = "2.2.0"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -29,7 +29,10 @@ android {
     }
 
     buildTypes {
+        // Versão otimizada (R8): bem mais leve e rápida que a de depuração.
+        // Assinada com a mesma chave, então instala por cima das versões anteriores.
         release {
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -75,6 +78,4 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
-    implementation(libs.coil.compose)
-    implementation(libs.lottie.compose)
 }
