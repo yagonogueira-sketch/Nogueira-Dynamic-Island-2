@@ -17,7 +17,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 
 > Troque `com.seupacote.dynamicisland` pelo seu pacote antes de publicar.
 
-## O que o app faz (v2.2)
+## O que o app faz (v2.3)
 
 | Recurso | Como funciona |
 |---|---|
@@ -39,10 +39,13 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 | **Horário (v2.2)** | Das 21h às 6h59 os olhos vão ficando sonolentos e ganham um gorro de pijama; usar muito o celular de madrugada sem bloquear deixa os olhos estressados. |
 | **Enjoo** | Muito movimento seguido deixa os olhos verdes, balançando e enjoados. |
 | **Música de qualquer app** | Spotify, YouTube, WhatsApp ou o player do celular: a ilha balança no ritmo e fecha os olhos curtindo. |
-| **Fantasias** | Carnaval (máscara e confete), Páscoa (orelhas de coelho), São João (chapéu de palha), Halloween (abóbora e fantasmas — os olhos fecham quando o fantasma passa) e Natal (gorro e barba de Papai Noel ou gorro verde). |
+| **Fantasias** | Carnaval (máscara e confete), Páscoa (orelhas de coelho), São João (chapéu de palha), Halloween (abóbora e fantasmas — os olhos fecham quando o fantasma passa) e Natal (gorro vermelho ou verde). |
 | **Fundo** | Imagem própria no fundo da ilha e raios caindo enquanto carrega. |
 | **Estilo Expressivo** | Olhos de desenho com pálpebras e sobrancelhas que mudam de expressão sozinhos. |
 | **Leve** | APK otimizado (R8, ~2 MB), animações a no máximo 30 quadros por segundo e só quando visíveis. |
+| **Card (v2.3)** | Um toque abre as tarefas do dia; embaixo ficam os ícones de notificações, música tocando e IA. |
+| **Saudação** | Na primeira vez que abre o celular em cada período aparece BOM DIA (7h–11h59), BOA TARDE (12h–18h59) ou BOA NOITE (19h–23h59) embaixo da ilha. |
+| **Relógio do celular** | Alarmes, timer e cronômetro aparecem na ilha; o próximo alarme aparece no card. |
 
 ### Gestos
 - **Toque**: abre/fecha · **Deslizar para baixo**: expande · **para cima**: recolhe
