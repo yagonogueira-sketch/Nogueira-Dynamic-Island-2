@@ -42,7 +42,7 @@ import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
@@ -454,7 +454,7 @@ private fun Expanded(
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IslandChip(Icons.Rounded.OpenInNew, "Abrir", colors, primary = true) {
+                IslandChip(Icons.AutoMirrored.Rounded.OpenInNew, "Abrir", colors, primary = true) {
                     NotificationActions.open(context, n)
                 }
                 if (n.replyAction != null && !locked) {
