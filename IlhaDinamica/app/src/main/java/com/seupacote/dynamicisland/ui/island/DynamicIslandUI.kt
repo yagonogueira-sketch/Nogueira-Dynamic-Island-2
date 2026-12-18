@@ -54,6 +54,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,6 +74,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.seupacote.dynamicisland.characters.CUSTOM_CHARACTER_ID
 import com.seupacote.dynamicisland.characters.CharacterAvatar
 import com.seupacote.dynamicisland.characters.Characters
+import com.seupacote.dynamicisland.characters.InteractionGeometry
+import com.seupacote.dynamicisland.characters.InteractionLayer
+import com.seupacote.dynamicisland.characters.InteractionTargets
+import com.seupacote.dynamicisland.characters.NotifFx
+import com.seupacote.dynamicisland.characters.notificationFx
+import com.seupacote.dynamicisland.characters.rememberAvatarAnim
 import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.AvatarEvent
 import com.seupacote.dynamicisland.data.Graph
@@ -88,7 +100,12 @@ import java.util.Locale
  */
 object IslandLayout {
     const val OVERFLOW_DP = 20
-    const val OVERFLOW_BOTTOM_DP = 28
+    const val OVERFLOW_BOTTOM_DP = 36
+}
+
+/** Lembra a última animação tocada, para não repetir quando a ilha reaparece. */
+private object IslandAnimMemory {
+    var lastTick = 0
 }
 
 /** Cores derivadas das configurações. */
@@ -174,6 +191,16 @@ private fun IslandSurface(
     )
     val shape = RoundedCornerShape(corner)
 
+    val density = LocalDensity.current
+    val isCustom = settings.characterId == CUSTOM_CHARACTER_ID && settings.customCharacterPath != null
+    val def = Characters.byId(settings.characterId)
+    val anim = rememberAvatarAnim(
+        tick = tick,
+        kind = reaction.kind,
+        shouldPlay = { it > IslandAnimMemory.lastTick },
+        onPlay = { IslandAnimMemory.lastTick = it },
+    )
+
     val slot = slotFor(mode, settings)
     val avatarSize by animateDpAsState(slot.size, bouncy, label = "avSize")
     val avatarX by animateDpAsState(slot.x, bouncy, label = "avX")
@@ -188,6 +215,40 @@ private fun IslandSurface(
         }
     }
     val borderAlpha = if (settings.outlineGlow && (mode != IslandMode.COLLAPSED || count > 0)) glow.value.coerceAtLeast(0.2f) else 0f
+
+    // Onde estão o personagem e a notificação (para as interações)
+    val geometry: () -> InteractionGeometry? = {
+        with(density) {
+            val sPx = avatarSize.toPx()
+            val center = Offset(avatarX.toPx() + sPx / 2f, avatarY.toPx() + sPx / 2f)
+            when (mode) {
+                IslandMode.NOTIFICATION_PEEK -> {
+                    val w = settings.peekWidthDp.dp.toPx()
+                    val h = settings.peekHeightDp.dp.toPx()
+                    InteractionGeometry(
+                        avatarCenter = center, avatarSize = sPx,
+                        icon = Offset(w - 26.dp.toPx(), h / 2f),
+                        content = Rect(8.dp.toPx() + h - 14.dp.toPx() + 10.dp.toPx(), 0f, w - 14.dp.toPx(), h)
+                    )
+                }
+                IslandMode.EXPANDED -> {
+                    val w = settings.expandedWidthDp.dp.toPx()
+                    InteractionGeometry(
+                        avatarCenter = center, avatarSize = sPx,
+                        icon = Offset(w - 29.dp.toPx(), 36.dp.toPx()),
+                        content = Rect(70.dp.toPx(), 14.dp.toPx(), w - 16.dp.toPx(), 58.dp.toPx())
+                    )
+                }
+                IslandMode.COLLAPSED -> null
+            }
+        }
+    }
+    val fx: () -> NotifFx = {
+        notificationFx(
+            if (isCustom) null else def.signature, anim.kind, anim.progress.value,
+            density.density, with(density) { avatarSize.toPx() }
+        )
+    }
 
     // Toques muito rápidos e repetidos deixam o personagem bravo
     val taps = remember { ArrayDeque<Long>() }
@@ -239,8 +300,9 @@ private fun IslandSurface(
             AnimatedContent(
                 targetState = mode,
                 transitionSpec = {
-                    (fadeIn(tween(200, delayMillis = 80)) + scaleIn(tween(260, delayMillis = 60), initialScale = 0.92f))
-                        .togetherWith(fadeOut(tween(90)))
+                    // A saída termina antes da entrada começar: nunca aparecem dois conteúdos ao mesmo tempo
+                    (fadeIn(tween(180, delayMillis = 100)) + scaleIn(tween(240, delayMillis = 100), initialScale = 0.94f))
+                        .togetherWith(fadeOut(tween(80)))
                         .using(
                             SizeTransform(clip = true) { _, _ ->
                                 spring(dampingRatio = 0.72f, stiffness = 420f)
@@ -251,8 +313,8 @@ private fun IslandSurface(
             ) { m ->
                 when (m) {
                     IslandMode.COLLAPSED -> Collapsed(collapsed, count, colors)
-                    IslandMode.NOTIFICATION_PEEK -> Peek(settings, current, locked, colors)
-                    IslandMode.EXPANDED -> Expanded(settings, current, count, index, locked, tasks, colors)
+                    IslandMode.NOTIFICATION_PEEK -> Peek(settings, current, locked, colors, fx)
+                    IslandMode.EXPANDED -> Expanded(settings, current, count, index, locked, tasks, colors, fx)
                 }
             }
         }
@@ -263,7 +325,19 @@ private fun IslandSurface(
             size = avatarSize,
             reactionTick = tick,
             kind = reaction.kind,
+            anim = anim,
+            targets = {
+                geometry()?.let { g -> InteractionTargets(g.icon - g.avatarCenter, g.content.center - g.avatarCenter) }
+            },
             modifier = Modifier.offset(x = avatarX, y = avatarY),
+        )
+
+        // Efeitos que vão até a notificação (shuriken, portal, pergaminho, tiros...)
+        InteractionLayer(
+            def = if (isCustom) null else def,
+            anim = anim,
+            geometry = geometry,
+            modifier = Modifier.matchParentSize(),
         )
     }
 }
@@ -293,7 +367,7 @@ private fun nameFor(n: IslandNotification?, locked: Boolean, s: IslandSettings):
 
 /** A pílula mostra só o nome do contato e o ícone do app, nunca o texto da mensagem. */
 @Composable
-private fun Peek(settings: IslandSettings, n: IslandNotification?, locked: Boolean, colors: IslandColors) {
+private fun Peek(settings: IslandSettings, n: IslandNotification?, locked: Boolean, colors: IslandColors, fx: () -> NotifFx) {
     val h = settings.peekHeightDp.dp
     Row(
         modifier = Modifier
@@ -304,15 +378,22 @@ private fun Peek(settings: IslandSettings, n: IslandNotification?, locked: Boole
     ) {
         Spacer(Modifier.width(h - 14.dp))
         Spacer(Modifier.width(10.dp))
-        Text(
-            nameFor(n, locked, settings),
-            modifier = Modifier.weight(1f),
-            color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
-        n?.appIcon?.let {
+        Row(
+            Modifier.weight(1f).notificationFx(fx),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                nameFor(n, locked, settings),
+                modifier = Modifier.weight(1f),
+                color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.width(8.dp))
-            Image(it, contentDescription = n.appName, modifier = Modifier.size(24.dp).clip(CircleShape))
+            Box(Modifier.size(24.dp).iconFx(fx)) {
+                n?.appIcon?.let {
+                    Image(it, contentDescription = n.appName, modifier = Modifier.size(24.dp).clip(CircleShape))
+                }
+            }
         }
     }
 }
@@ -326,6 +407,7 @@ private fun Expanded(
     locked: Boolean,
     tasks: List<TaskItem>,
     colors: IslandColors,
+    fx: () -> NotifFx,
 ) {
     val context = LocalContext.current
     val characterName = if (settings.characterId == CUSTOM_CHARACTER_ID) settings.customCharacterName
@@ -344,7 +426,7 @@ private fun Expanded(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(44.dp))
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).notificationFx(fx)) {
                 Text(
                     if (n != null) nameFor(n, locked, settings) else characterName,
                     color = if (n != null) colors.text else colors.accent,
@@ -356,7 +438,7 @@ private fun Expanded(
                 )
             }
             n?.appIcon?.let {
-                Image(it, contentDescription = null, modifier = Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)))
+                Image(it, contentDescription = null, modifier = Modifier.size(26.dp).iconFx(fx).clip(RoundedCornerShape(8.dp)))
             }
             if (count > 1) {
                 SmallIcon(Icons.Rounded.ChevronLeft, colors) { IslandStateManager.previous() }
@@ -476,4 +558,35 @@ private fun SmallIcon(icon: ImageVector, colors: IslandColors, onClick: () -> Un
     ) {
         Icon(icon, contentDescription = null, tint = colors.text, modifier = Modifier.size(18.dp))
     }
+}
+
+/** Aplica na notificação o efeito da animação do personagem (aparecer, sumir, abrir do centro...). */
+private fun Modifier.notificationFx(fx: () -> NotifFx): Modifier = this
+    .graphicsLayer {
+        val f = fx()
+        alpha = f.contentAlpha.coerceIn(0f, 1f)
+        scaleX = f.contentScale
+        scaleY = f.contentScale
+        translationX = f.contentDx
+        translationY = f.contentDy
+    }
+    .drawWithContent {
+        val r = fx().reveal
+        if (r >= 1f) {
+            drawContent()
+        } else if (r > 0f) {
+            clipRect(left = size.width * (0.5f - r / 2f), right = size.width * (0.5f + r / 2f)) {
+                this@drawWithContent.drawContent()
+            }
+        }
+    }
+
+/** Efeito no ícone do app (tremer, ser segurado, ficar entortado pelo soco). */
+private fun Modifier.iconFx(fx: () -> NotifFx): Modifier = this.graphicsLayer {
+    val f = fx()
+    rotationZ = f.iconRot
+    scaleX = f.iconScaleX
+    scaleY = f.iconScaleY
+    translationX = f.iconDx
+    translationY = f.iconDy
 }

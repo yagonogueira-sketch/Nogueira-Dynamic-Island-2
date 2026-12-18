@@ -5,15 +5,15 @@ import com.seupacote.dynamicisland.data.IslandSettings
 
 /** Animação característica de cada personagem (usada em mensagens de contato e notificações). */
 enum class Signature {
-    SMOKE,      // some numa nuvem de fumaça, aparece fora do círculo e volta
-    FLY,        // decola para fora do círculo e aterrissa
-    SHIELD,     // ondas de energia em anéis
-    SPELL,      // círculo mágico e faíscas em órbita
-    SLASH,      // corte rápido de espada atravessando a ilha
-    SHADOW,     // afunda na sombra e ressurge com olhos brilhando
-    POWER,      // aura de energia, treme e explode em poder
-    CARTWHEEL,  // estrelinha para fora do círculo, volta pelo outro lado e pisca
-    SHADES,     // óculos escuros caem do céu direto no rosto
+    SMOKE,      // ninja: joga uma shuriken na notificação
+    FLY,        // herói voador: sai da ilha e voa para segurar a notificação
+    SHIELD,     // heroína cósmica: cria um clone que segura a notificação
+    SPELL,      // mago: abre um portal mágico que mostra a notificação
+    SLASH,      // espadachim: joga um pergaminho (a notificação) e corta com a espada
+    SHADOW,     // caçador das sombras: bomba de fumaça e some com a notificação
+    POWER,      // lutador: dá um soco e entorta o ícone da mensagem
+    CARTWHEEL,  // mercenário piadista: dá vários tiros na notificação
+    SHADES,     // vigilante: só observa a notificação
 }
 
 /**
@@ -73,8 +73,8 @@ object Characters {
             eyeY = 0.53f, eyeDx = 0.09f
         ),
         CharacterDef(
-            "caos", "Caos", "Acrobata piadista", Color(0xFF64DD17), Color(0xFF6A1B9A), Signature.CARTWHEEL,
-            "Você é Caos, um acrobata mascarado e piadista que adora trocadilhos, mas sempre ajuda de verdade no fim.",
+            "caos", "Caos", "Mercenário piadista", Color(0xFF64DD17), Color(0xFF6A1B9A), Signature.CARTWHEEL,
+            "Você é Caos, um mercenário mascarado e piadista que adora trocadilhos, mas sempre ajuda de verdade no fim.",
             eyeY = 0.5f, eyeDx = 0.12f
         ),
         CharacterDef(

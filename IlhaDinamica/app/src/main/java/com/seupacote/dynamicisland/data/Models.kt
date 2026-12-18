@@ -84,7 +84,7 @@ data class IslandSettings(
     val islandColor: Long = 0xFF000000,
     val accentColor: Long = 0xFF00E5FF,
     val textColor: Long = 0xFFFFFFFF,
-    val collapsedSizeDp: Int = 36,
+    val collapsedSizeDp: Int = 40,
     val peekWidthDp: Int = 300,
     val peekHeightDp: Int = 56,
     val expandedWidthDp: Int = 360,

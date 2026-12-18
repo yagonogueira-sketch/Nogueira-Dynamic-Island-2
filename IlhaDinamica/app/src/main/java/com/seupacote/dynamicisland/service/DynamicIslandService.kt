@@ -58,6 +58,11 @@ class DynamicIslandService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // Se a ilha não está na tela (ex.: a de Acessibilidade acabou de sair), mostra de novo
+        if (controller?.isAttached != true && Settings.canDrawOverlays(this) && !IslandStateManager.accessibilityHost.value) {
+            controller?.detach()
+            controller = IslandWindowController(this, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY).also { it.attach() }
+        }
         return START_STICKY
     }
 

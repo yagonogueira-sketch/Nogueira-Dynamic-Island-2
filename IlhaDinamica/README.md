@@ -28,7 +28,7 @@ Um app Android nativo (Kotlin + Jetpack Compose) inspirado na Dynamic Island do 
 | **Editar o que aparece** | Aba **Alertas**: liga/desliga por app, ignora persistentes/silenciosas, histórico. |
 | **Responder direto da ilha** | Botão **Responder** (WhatsApp, Telegram, SMS…) com **Sugerir com IA**. |
 | **Tela bloqueada** | A ilha some ao bloquear e só aparece quando chega notificação (com opção de ocultar o conteúdo). |
-| **Personagens** | 9 personagens originais (ninja, herói voador, heroína cósmica, mago, espadachim, caçador das sombras, lutador, acrobata piadista, vigilante), cada um com animação característica que pode sair do círculo e voltar. Mensagem de grupo do WhatsApp = animação de clones. Às vezes ficam **surpresos** ou **bravos** com o que você faz. Também dá para importar imagem ou **Lottie (.json)**. |
+| **Personagens** | 9 personagens originais de corpo inteiro, cada um interagindo com a notificação: o ninja joga shuriken, o herói voador voa para segurá-la, a heroína cósmica cria um clone que a segura, o mago abre um portal, o espadachim joga um pergaminho e corta, o caçador some com ela numa bomba de fumaça, o lutador entorta o ícone com um soco, o mercenário piadista dá vários tiros e o vigilante só observa. Grupos do WhatsApp = clones. Às vezes ficam **surpresos** ou **bravos** com o que você faz. Também dá para importar imagem ou **Lottie (.json)**. |
 | **IA** | Chat com Gemini ou Claude falando *como o personagem*. Atalhos: resumir notificações, organizar tarefas. |
 | **Tarefas** | Criar, editar, prioridade, concluir. As 3 próximas aparecem na ilha expandida. |
 | **Tudo personalizável** | Cores, tamanho da bolinha/pílula/card, posição (ajuste fino em volta da câmera), tempos, vibração, borda brilhante. |

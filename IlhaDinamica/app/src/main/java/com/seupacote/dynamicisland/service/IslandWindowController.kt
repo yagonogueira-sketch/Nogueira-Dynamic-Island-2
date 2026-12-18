@@ -85,6 +85,13 @@ class IslandWindowController(
 
     fun attach() {
         if (view != null || lifecycleRegistry.currentState == Lifecycle.State.DESTROYED) return
+
+        // Garante uma única ilha na tela: a de Acessibilidade tem prioridade sobre a comum
+        val other = active
+        if (other != null && other !== this) {
+            if (windowType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) other.detach() else return
+        }
+        active = this
         if (lifecycleRegistry.currentState == Lifecycle.State.INITIALIZED) {
             savedStateController.performRestore(null)
         }
@@ -127,6 +134,7 @@ class IslandWindowController(
     }
 
     fun detach() {
+        if (active === this) active = null
         val v = view ?: return
         runCatching { context.unregisterReceiver(screenReceiver) }
         ambient.stop()
@@ -176,5 +184,9 @@ class IslandWindowController(
 
     private companion object {
         const val SIDE_MARGIN_DP = 12
+
+        /** A ilha que está na tela agora (no máximo uma). */
+        @Volatile
+        var active: IslandWindowController? = null
     }
 }
