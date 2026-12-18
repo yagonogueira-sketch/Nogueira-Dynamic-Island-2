@@ -132,7 +132,24 @@ data class EyeSettings(
     /** Os olhos seguem a inclinação do celular. */
     val followMotion: Boolean = true,
     val customIrisPath: String? = null,
+    /** Óculos nos olhos (se mexem junto com eles). */
+    val glasses: GlassesStyle = GlassesStyle.NONE,
+    /** Cor da armação (0 = cor padrão do modelo). */
+    val glassesColor: Long = 0,
 )
+
+/** Modelos de óculos. sun = lente escura de sol. */
+@Serializable
+enum class GlassesStyle(val label: String, val sun: Boolean) {
+    NONE("Sem óculos", false),
+    READING("Leitura transparente", false),
+    ROUND_BLUE("Redondo lente azul", false),
+    CLASSIC_LILAC("Clássico lente lilás", false),
+    ROUND_DARK("Redondo de sol", true),
+    MIRROR("Redondo espelhado", true),
+    SLIM_SUN("Retangular fino de sol", true),
+    AVIATOR("Aviador de sol", true),
+}
 
 @Serializable
 enum class FocusPreset(val minutes: Int) { SHORT(15), POMODORO(25), DEEP(45), HOUR(60) }

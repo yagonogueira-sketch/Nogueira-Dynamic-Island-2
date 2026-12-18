@@ -40,6 +40,7 @@ import com.seupacote.dynamicisland.data.AnimKind
 import com.seupacote.dynamicisland.data.ChristmasStyle
 import com.seupacote.dynamicisland.data.CostumePick
 import com.seupacote.dynamicisland.data.DeviceType
+import com.seupacote.dynamicisland.data.GlassesStyle
 import com.seupacote.dynamicisland.data.Holidays
 import com.seupacote.dynamicisland.data.WeatherState
 import com.seupacote.dynamicisland.data.IslandBackground
@@ -61,6 +62,11 @@ private val EyePalette = listOf(
     // castanho, azul e verde (cores de olho)
     0xFF8D5524, 0xFF5D3A1A, 0xFF1E88E5, 0xFF0D47A1, 0xFF43A047, 0xFF1B5E20,
 )
+/** Cores da armação dos óculos. */
+private val GlassesFramePalette = listOf(
+    0xFF111214, 0xFFB0BEC5, 0xFFD4AF37, 0xFF8D5524, 0xFFC62828, 0xFF1565C0, 0xFF2E7D32, 0xFFAD1457, 0xFFFFFFFF,
+)
+
 /** Cores da borda do card. */
 private val CardBorderPalette = listOf(
     0xFF4CF0B0, 0xFF00E5FF, 0xFF42A5F5, 0xFF7C4DFF, 0xFFE040FB, 0xFFFF4081, 0xFFFF5252,
@@ -177,6 +183,33 @@ fun EyesScreen(onOpenNotifications: () -> Unit = {}) {
                 SettingSlider("Velocidade do giro", e.spinRpm, 1..30, " rpm") { v -> eyes { it.copy(spinRpm = v) } }
                 Text(
                     "Gira devagar e acelera quando chega mensagem.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        SectionCard("Óculos") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassesStyle.entries.forEach { g ->
+                    FilterChip(
+                        selected = e.glasses == g,
+                        onClick = { eyes { it.copy(glasses = g) }; play(AnimKind.SURPRISED) },
+                        label = { Text(g.label + if (g.sun) " 🕶" else "") }
+                    )
+                }
+            }
+            if (e.glasses != GlassesStyle.NONE) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = e.glassesColor == 0L,
+                        onClick = { eyes { it.copy(glassesColor = 0L) } },
+                        label = { Text("Armação padrão") }
+                    )
+                }
+                ColorSwatches("Cor da armação", GlassesFramePalette, e.glassesColor) { c -> eyes { it.copy(glassesColor = c) } }
+                Text(
+                    "Os óculos se mexem com os olhos: balançam com a música, escorregam com sono, pulam no susto e ficam tortos com enjoo. Os de sol sobem para a testa na leitura facial.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
